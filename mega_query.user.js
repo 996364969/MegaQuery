@@ -1,10 +1,11 @@
 // ==UserScript==
 // @name         Mega石查询
 // @namespace    local.pokecatch.mega-query
-// @version      3.19.1
+// @version      3.19.2
 // @description  Mega 石、路闪、好友借用配队与离线预测。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
+// @sandbox      raw
 // @grant        none
 // @noframes
 // @updateURL    https://raw.githubusercontent.com/996364969/MegaQuery/main/mega_query.meta.js
@@ -389,49 +390,127 @@ const DATA = {
     }
   ]
 };
-// Friend offers are not in the box save. Observe the game's existing responses only.
-// No request is sent, and no headers, login data or full responses are retained.
-const mqLoans={list:null,revision:0,seq:0,owner:null,receivedAt:0};
+// 只消费游戏已取得的好友列表。不会发请求，不读取登录凭据，不写游戏存档。
+const mqLoans={list:null,revision:0,seq:0,owner:null,receivedAt:0,account:'',source:'',checked:0,why:''};
 const mqTrainerKey=s=>JSON.stringify([s?.trainer?.id,s?.trainer?.since]);
-function mqAcceptFriends(rows,seq,owner){
-  if(!Array.isArray(rows)||seq<mqLoans.seq)return;
+function mqCloudOwner(){
+  try{return JSON.parse(localStorage.getItem('pokecatch-cloud-user'))?.user||'';}catch{return '';}
+}
+function mqCleanOffers(rows){
   const clean=[];
   for(const f of rows){
     if(f?.status!=='accepted'||!f.uid||!Array.isArray(f.lend))continue;
-    const lend=f.lend.filter(x=>x?.u&&Number.isInteger(+x.id)&&+x.level>0).map(x=>({
+    const lend=f.lend.filter(x=>x?.u&&Number.isInteger(+x.id)&&+x.id>0&&+x.level>0).map(x=>({
       u:String(x.u),id:+x.id,level:+x.level,rank:+x.rank||0,shiny:!!x.shiny,...(x.shiny&&x.sb!=null&&x.sb>=0?{sb:Math.min(20,x.sb|0)}:{}),taste:x.taste
     }));
     if(lend.length)clean.push({status:'accepted',uid:String(f.uid),name:String(f.name||'好友').split('#')[0].slice(0,45),
       since:f.since,pts:+f.pts||0,fpIn:Array.isArray(f.fpIn)?f.fpIn.slice(0,2):null,lend});
   }
-  // 相同列表也代表已收到新响应。只更新时间，不影响已锁定的配队。
-  mqLoans.seq=seq;mqLoans.receivedAt=Date.now();
+  return clean;
+}
+function mqAcceptFriends(rows,seq,owner,at=Date.now(),source='live',account=mqCloudOwner()){
+  if(!Array.isArray(rows)||seq<mqLoans.seq)return;
+  const clean=mqCleanOffers(rows);
+  mqLoans.seq=seq;mqLoans.receivedAt=at;mqLoans.source=source;mqLoans.why='';
+  mqLoans.account=account;
   if(mqLoans.owner===owner&&JSON.stringify(clean)===JSON.stringify(mqLoans.list))return;
   mqLoans.list=clean;mqLoans.owner=owner;mqLoans.revision++;
 }
-function mqListenLoans(){
-  const original=window.fetch;
-  if(typeof original!=='function')return;
-  let issued=0;
-  try{window.fetch=function(...args){
-    const request=Reflect.apply(original,this,args);
+// 0.6.332 在标签页隐藏时把列表保留一小时，重进页面不一定再次请求。
+// 按游戏云账号和角色隔离，缓存时间沿用游戏时间戳。相同时间也可能有新名单。
+function mqReadKept(s,force=false){
+  if(s?.trainer?.id==null||s.trainer.since==null)return;
+  const now=Date.now(),owner=mqTrainerKey(s);
+  if(!force&&mqLoans.checkedOwner===owner&&now-mqLoans.checked<4000&&now>=mqLoans.checked)return;
+  mqLoans.checked=now;mqLoans.checkedOwner=owner;
+  const account=mqCloudOwner();
+  const changed=mqLoans.owner&&owner!==mqLoans.owner;
+  if(changed||mqLoans.account&&account!==mqLoans.account||
+      mqLoans.source==='cache'&&now-mqLoans.receivedAt>=3600000){
+    if(changed&&mqLoans.account===account)mqLoans.cacheBarrier=now;
+    Object.assign(mqLoans,{list:null,owner:null,source:'',account:'',receivedAt:0,why:''});mqLoans.revision++;
+  }
+  if(!account)return;
+  if(mqLoans.list&&!mqLoans.account)mqLoans.account=account;
+  try{
+    const kept=JSON.parse(sessionStorage.getItem('pokecatch-cloud-kept'));
+    if(!kept||kept.user!==account||!Array.isArray(kept.friends))return;
+    const at=Number(kept.at);
+    if(!(at>0&&at<=now&&now-at<3600000)||at<=(mqLoans.cacheBarrier||0)){
+      if(!mqLoans.list)mqLoans.why='缓存已过期';
+      return;
+    }
+    if(mqLoans.list&&(at<mqLoans.receivedAt||at===mqLoans.receivedAt&&mqLoans.source==='live'))return;
+    mqAcceptFriends(kept.friends,mqLoans.seq,owner,at,'cache',account);
+  }catch{}
+}
+// This function is self-contained so an isolated browser extension can observe the
+// same allowlisted game responses in page scope. Only filtered offers cross scopes.
+function mqObserveOffers(host,clean,receive){
+  const original=host.fetch;
+  if(typeof original!=='function'||original.__mqOffers3192)return;
+  let issued=0,accepted=0;
+  function watch(...args){
+    const req=Reflect.apply(original,this,args);
     try{
       const url=String(args[0]?.url||args[0]);
-      if(!/^https:\/\/qglircqqrtgdvxawisoz\.supabase\.co\/rest\/v1\/rpc\/(?:friends_list|friend_request|friend_remove|friend_respond|friend_gift|friend_gift_open|cloud_load|cloud_sync(?:_p)?)(?:\?|$)/.test(url))return request;
-      const seq=++issued;
-      request.then(res=>{
-        if(!res?.ok)return;
-        return res.clone().json().then(data=>{
-          const rows=Array.isArray(data)?data:data?.flist??data?.friends??data?.list;
-          if(!Array.isArray(rows))return;
-          let owner=null;
-          try{owner=mqTrainerKey(data?.save?.trainer?data.save:readSave());}catch{}
-          mqAcceptFriends(rows,seq,owner);
-        });
-      }).catch(()=>{});
+      const match=/^https:\/\/qglircqqrtgdvxawisoz\.supabase\.co\/rest\/v1\/rpc\/(friends_list|friend_request|friend_remove|friend_respond|friend_gift|friend_gift_open|cloud_load|cloud_sync(?:_p)?)\/?(?:[?#]|$)/i.exec(url);
+      if(!match)return req;
+      const seq=++issued,manual=match[1]==='friends_list';
+      let account='';
+      try{account=JSON.parse(host.localStorage.getItem('pokecatch-cloud-user'))?.user||'';}catch{}
+      req.then(async res=>{
+        if(!res?.ok){if(manual&&seq>accepted)receive({error:'好友请求未成功'});return;}
+        const data=await res.clone().json();
+        const value=Array.isArray(data)&&data.length===1&&!data[0]?.uid&&
+          (data[0]?.flist||data[0]?.friends||data[0]?.list)?data[0]:data;
+        const rows=Array.isArray(value)?value:[value?.flist,value?.friends,value?.list,value?.data?.friends,value?.data?.list,manual?value?.data:null].find(Array.isArray);
+        if(!rows||rows.length&&!rows.some(f=>f?.uid&&f.status)){
+          if(manual&&seq>accepted)receive({error:'未识别好友列表'});
+          return;
+        }
+        if(seq<=accepted)return;
+        let current='';
+        try{current=JSON.parse(host.localStorage.getItem('pokecatch-cloud-user'))?.user||'';}catch{}
+        if(account&&account!==current)return;
+        const t=value?.save?.trainer;
+        const owner=t?.id!=null&&t.since!=null?JSON.stringify([t.id,t.since]):null;
+        accepted=seq;
+        receive({rows:clean(rows),owner});
+      }).catch(()=>{if(manual&&seq>accepted)receive({error:'未读到刷新结果'});});
     }catch{}
-    return request;
-  };}catch{}
+    return req;
+  }
+  try{Object.defineProperty(watch,'__mqOffers3192',{value:true});host.fetch=watch;}catch{}
+}
+function mqListenLoans(){
+  const accept=msg=>{
+    if(msg?.error){mqLoans.why=msg.error;return;}
+    if(!Array.isArray(msg?.rows))return;
+    let owner=msg.owner;
+    if(!owner)try{const t=readSave().trainer;if(t?.id!=null&&t.since!=null)owner=mqTrainerKey({trainer:t});}catch{}
+    mqAcceptFriends(msg.rows,mqLoans.seq+1,owner);
+  };
+  mqObserveOffers(window,mqCleanOffers,accept);
+  if(typeof document==='undefined')return;
+  // 页面与扩展在同一环境时标记已存在，不重复包装。隔离环境仅传递精简后的借用字段。
+  function bridge(){
+    if(!document.documentElement)return;
+    try{
+      const tag=document.createElement('script');
+      tag.addEventListener('mq-offers',ev=>{
+        try{if(typeof ev.detail==='string')accept(JSON.parse(ev.detail));}catch{}
+      });
+      tag.textContent='(function(el){if(el&&!window.fetch?.__mqOffers3192)('+mqObserveOffers.toString()+')(window,('+mqCleanOffers.toString()+'),function(v){el.dispatchEvent(new CustomEvent("mq-offers",{detail:JSON.stringify(v)}))})})(document.currentScript);';
+      try{document.documentElement.appendChild(tag);}finally{tag.remove();}
+    }catch{}
+  }
+  if(document.documentElement)bridge();
+  else document.addEventListener?.('DOMContentLoaded',bridge,{once:true});
+  const wake=()=>{mqLoans.checked=0;};
+  document.addEventListener?.('visibilitychange',wake);
+  window.addEventListener?.('pageshow',wake);
+  window.addEventListener?.('storage',e=>{if(e.key==='pokecatch-cloud-user')wake();});
 }
 function mqFriends(s){
   if(mqLoans.list&&!mqLoans.owner)mqLoans.owner=mqTrainerKey(s);
@@ -455,11 +534,12 @@ function mqFriendRoster(s){
 const mqRoster=s=>list(s.mons).concat(mqFriendRoster(s));
 function mqFriendHint(s,now=Date.now()){
   const friends=mqFriends(s);
-  if(!friends)return {level:'missing',text:'好友未同步 · 请先到游戏「好友」页点「刷新」（冷却 5 分钟）。现在排队只用自有精灵。'};
+  if(!friends)return {level:'missing',text:'好友未同步 · '+(mqLoans.why?mqLoans.why+'。':'')+'在游戏「好友」页刷新（冷却 5 分钟），仍未同步可切到后台再返回。'};
   const offers=mqFriendRoster(s),at=mqLoans.receivedAt,age=Math.max(0,now-at);
   const d=new Date(at),clock=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
   const time=(d.toDateString()===new Date(now).toDateString()?'':(d.getMonth()+1)+'/'+d.getDate()+' ')+clock;
   const summary=offers.length?'候选 '+offers.length+' 只 · 物资最高 +'+Math.round(offers[0].fb*100)+'%':'暂无借用候选';
+  if(mqLoans.source==='cache')return {level:age>=15*60000?'old':'fresh',text:'好友缓存 '+time+' · '+summary+(age>=15*60000?'。建议刷新好友。':'')};
   if(age>=15*60000)return {level:'old',text:'好友上次同步 '+time+' · '+summary+'。排队前建议到「好友」页点「刷新」。'};
   return {level:'fresh',text:'好友已同步 '+time+' · '+summary};
 }
@@ -3948,6 +4028,7 @@ function createUnderUI(el,getSave,mobile,sync,onFilled){
     try{
       starting=true;try{sync();}finally{starting=false;}
       const snap=getSave(),st=ugStatus(snap);
+      mqReadKept(snap,true);
       updateQuota(snap,st);
       if(kind==='plan'&&manualQuota.checked){
         if(quotaMissing)return tell('有未识别主题的派遣，请确认剩余配额后重新排队。',true);
@@ -4234,6 +4315,7 @@ function createUnderUI(el,getSave,mobile,sync,onFilled){
   for(const x of [goal,skip,reserve,depth,fastHigh,boost,preferRank,manualQuota,...Object.values(quotaInputs)])x.addEventListener('change',()=>{if(plan){draft=true;checkedSave=null;lastPlan='';if(savedPlan){savedPlan.draft=true;savedPlan.draftOptions=planOptions();try{localStorage.setItem(dailyCacheKey(getSave()),JSON.stringify(savedPlan));}catch{}}drawPlan();progress.textContent='设置已修改';}});
   function refresh(force=false){
     const s=getSave(),st=ugStatus(s),records=ugTrack(s,st);
+    mqReadKept(s,force);
     const loanChanged=seenLoans!==mqLoans.revision;
     if(loanChanged){
       seenLoans=mqLoans.revision;
@@ -4243,7 +4325,6 @@ function createUnderUI(el,getSave,mobile,sync,onFilled){
     }
     const hint=mqFriendHint(s);
     if(plan&&!plan.partial){
-      if(hint.level==='missing')hint.text='好友未同步 · 借用前请到「好友」页点「刷新」（冷却 5 分钟）。';
       if(hint.level==='old')hint.text=hint.text.split('。')[0];
     }
     if(friendNote.textContent!==hint.text||friendNote.dataset.state!==hint.level){
@@ -4673,7 +4754,7 @@ function show(){
     const mobile=()=>window.matchMedia("(max-width: 700px), (pointer: coarse)").matches;
     const expandedCSS='position:fixed;right:12px;top:12px;z-index:2147483647;width:min(450px,calc(100vw - 24px));max-height:90vh;max-height:90dvh;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;background:#f6f8fc;color:#172d43;border:1px solid #c7d4e0;border-radius:16px;box-shadow:0 12px 42px #0b20332e;font:13px/1.48 system-ui,-apple-system,"PingFang SC",sans-serif;text-align:left;letter-spacing:normal;color-scheme:light;';
     const panel=el('section',null,expandedCSS);
-    panel.id=ID;panel.dataset.megaVersion='3.19.1';
+    panel.id=ID;panel.dataset.megaVersion='3.19.2';
     const style=el('style');
     style.textContent=`
     #${ID} *{box-sizing:border-box;min-width:0;line-height:1.48;letter-spacing:normal;text-transform:none}
@@ -4997,7 +5078,7 @@ function show(){
     if(!result.collected.length){const tr=el('tr'),td=el('td','暂无已集齐的 Mega 石','padding:8px;color:#64748b;');td.colSpan=3;tr.append(td);collectedBody.append(tr);}
     }
     drawMega();table.append(tbody);scroll.append(table);megaPane.append(scroll,collectedDetails);
-    const foot=()=>`v3.19.1 · ${result.versionKnown?'自动刷新':'版本未核对，仅供参考'}${result.historyMismatch.length?' · 收集记录有差异':''}`;
+    const foot=()=>`v3.19.2 · ${result.versionKnown?'自动刷新':'版本未核对，仅供参考'}${result.historyMismatch.length?' · 收集记录有差异':''}`;
     const footer=el('div',foot(),'padding:7px 12px;border-top:1px solid #ddd;color:#525b65;font-size:11px;');megaPane.append(footer);
     const tab=el('button',`Mega 石 ${result.owned}/${result.total}`,'display:none;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;box-sizing:border-box;writing-mode:vertical-rl;padding:12px 8px;border:1px solid #b8c0ca;border-right:0;border-radius:9px 0 0 9px;background:#fff;color:#20252b;box-shadow:0 2px 12px #0003;font:600 13px/1.4 system-ui,sans-serif;');
     tab.type='button';tab.title='点击展开 · 上下拖动';tab.setAttribute('aria-label','展开 Mega 石查询，可上下拖动');tab.setAttribute('aria-expanded','true');
@@ -5079,6 +5160,7 @@ function show(){
         const changed=nextRaw!==raw;
         if(changed){const parsed=readSave(nextRaw);save=parsed;raw=nextRaw;}
         if(changed||force||!ugLastRead)ugTrack(save);
+        if(force)mqReadKept(save,true);
         let megaChanged=false;
         if(changed||force){const sig=megaSignature(save);if(force||sig!==megaSig){megaChanged=true;const next=query(save,builds);next.shiny=result.shiny;result=next;megaSig=sig;drawMega();}}
         const ss=shinySignature(save,Date.now());
@@ -5107,7 +5189,7 @@ function mqInit(){if(typeof navigator!=='undefined')mqRegisterGame();return boot
 // Wait for initial save availability; automatic read-only UI refresh after boot.
 let attempts=0;
 function boot(){
-  if(document.getElementById?.(ID)?.dataset?.megaVersion==='3.19.1')return;
+  if(document.getElementById?.(ID)?.dataset?.megaVersion==='3.19.2')return;
   if(!document.body || !localStorage.getItem('gachamon-save-v1')){
     if(++attempts<40) setTimeout(boot,500);
     else console.warn('Mega 石：未找到存档，请进入游戏后刷新页面。');
