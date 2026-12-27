@@ -1,34 +1,24 @@
 // ==UserScript==
 // @name         Mega石查询
 // @namespace    local.pokecatch.mega-query
-// @version      3.22.0
+// @version      3.22.1
 // @description  Mega 石、路闪、地下通道配队与收益预测、离线预测。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
 // @sandbox      raw
-// @grant        GM_getValue
-// @grant        GM_setValue
-// @grant        GM_deleteValue
-// @grant        GM_xmlhttpRequest
-// @connect      raw.githubusercontent.com
-// @mq-loader    1
-// @mq-core-sha256 6e022a9408d392efa8a26e173b72ea4cddd7f4af41fea29a085d960917e58399
+// @grant        none
 // @noframes
 // @updateURL    https://raw.githubusercontent.com/996364969/MegaQuery/main/mega_query.meta.js
 // @downloadURL  https://raw.githubusercontent.com/996364969/MegaQuery/main/mega_query.user.js
 // ==/UserScript==
 
-// 启动时只选一次运行版本。收到的新版本只写油猴存储，当前页面不替换、不重载。
-// 发布时保持主文件和 meta 头一致，@mq-core-sha256 为两个独立边界行间正文的 SHA-256（UTF-8，LF）。
+// 每次进入游戏仅检查公开版本号；不自动下载、缓存、执行或安装新版。
 (function mqBootstrap(embedded){
   'use strict';
   if(location.origin!=='https://pokecatch-online.app')return;
-  const installed='3.22.0',base='https://raw.githubusercontent.com/996364969/MegaQuery/main/mega_query.';
-  const slot='mq:release:1',max=6*1024*1024;
+  const installed='3.22.1',base='https://raw.githubusercontent.com/996364969/MegaQuery/main/mega_query.';
   const standalone=/^\/privacy\/?$/.test(location.pathname)&&location.hash?.startsWith('#mq-away=');
-  const supported=typeof GM_getValue==='function'&&typeof GM_setValue==='function'&&
-    typeof GM_deleteValue==='function'&&typeof GM_xmlhttpRequest==='function'&&
-    typeof TextEncoder==='function'&&!!globalThis.crypto?.subtle;
+  const fetchMeta=typeof window.fetch==='function'?window.fetch.bind(window):null;
   const valid=v=>typeof v==='string'&&/^\d{1,7}(?:\.\d{1,7}){1,3}$/.test(v);
   function newer(v,old){
     if(!valid(v)||!valid(old))return false;
@@ -36,114 +26,50 @@
     for(let j=0;j<4;j++)if((a[j]||0)!==(b[j]||0))return (a[j]||0)>(b[j]||0);
     return false;
   }
-  let running=installed,notice,listener,checked=false,failedHash;
-  const notify=(version,ready)=>{
-    notice={version,ready,link:base+'user.js'};if(listener)listener(notice);
-  };
-  const ui=Object.freeze({subscribe(fn){listener=fn;if(notice)fn(notice);return ()=>{if(listener===fn)listener=null;};}});
-  function read(){
-    if(!supported)return null;
-    try{return GM_getValue(slot,null);}catch{return null;}
-  }
-  function forget(record){
-    try{if(record&&read()?.hash===record.hash)GM_deleteValue(slot);}catch{}
-  }
-  // 固定仓库、固定文件名、匿名 GET，不带游戏存档、Cookies 或来源地址。
-  async function get(kind){
-    const meta=kind==='meta',limit=meta?12288:max;
-    const url=base+kind+'.js?mq='+Date.now();
-    let raw;
-    if(typeof GM_xmlhttpRequest==='function'){
-      raw=await new Promise((resolve,reject)=>{
-        const fail=()=>reject(Error('更新请求未完成'));
-        GM_xmlhttpRequest({method:'GET',url,anonymous:true,redirect:'error',nocache:true,
-          timeout:meta?8000:30000,responseType:'text',onabort:fail,onerror:fail,ontimeout:fail,
-          onload:r=>{
-            if(r.status!==200||r.finalUrl&&r.finalUrl.split('?')[0]!==base+kind+'.js')return fail();
-            resolve(r.responseText);
-          }});
-      });
-    }else if(meta){
-      // 无隔离存储能力的管理器仅显示油猴安装链接。
-      const gate=new AbortController(),timer=setTimeout(()=>gate.abort(),8000);
-      try{
-        const res=await window.fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'error',signal:gate.signal});
-        if(res.ok&&Number(res.headers?.get?.('content-length')||0)<=limit)raw=await res.text();
-      }finally{clearTimeout(timer);}
-    }
-    if(typeof raw!=='string'||raw.length>limit)throw Error('更新文件异常');
-    return raw.replace(/\r\n?/g,'\n');
-  }
-  function metadata(text){
-    const end='// ==/UserScript==',i=text.indexOf(end);
-    if(!text.startsWith('// ==UserScript==\n')||i<0||i>12288)throw Error('更新头异常');
-    const head=text.slice(0,i+end.length);
+  let notice,listener,checked=false;
+  const ui=Object.freeze({subscribe(fn){
+    listener=fn;if(notice)fn(notice);
+    return ()=>{if(listener===fn)listener=null;};
+  }});
+  function metadata(raw){
+    if(typeof raw!=='string'||raw.length>12288)return null;
+    const text=raw.replace(/\r\n?/g,'\n'),end='// ==/UserScript==',i=text.indexOf(end);
+    if(!text.startsWith('// ==UserScript==\n')||i<0)return null;
+    const lines=text.slice(0,i).split('\n');
     function field(name){
-      const vals=head.split('\n').map(l=>l.match(/^\/\/\s*@(\S+)\s+(.+?)\s*$/)).filter(m=>m&&m[1]===name);
+      const vals=lines.map(l=>l.match(/^\/\/\s*@(\S+)\s+(.+?)\s*$/)).filter(m=>m&&m[1]===name);
       return vals.length===1?vals[0][2]:'';
     }
+    const version=field('version');
     if(field('name')!=='Mega石查询'||field('namespace')!=='local.pokecatch.mega-query'||
-       field('updateURL')!==base+'meta.js'||field('downloadURL')!==base+'user.js'||!valid(field('version')))
-       throw Error('更新来源异常');
-    return {head,version:field('version'),hash:field('mq-core-sha256'),api:field('mq-loader')};
-  }
-  async function compile(record){
-    const {source,hash,version}=record;
-    if(typeof source!=='string'||source.length>max||!valid(version)||!/^[0-9a-f]{64}$/.test(hash)||
-       !source.startsWith("'use strict';\nreturn (")||!source.includes("const MQ_VERSION='"+version+"';"))
-      throw Error('正文不完整');
-    const bytes=new TextEncoder().encode(source);
-    const sum=new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',bytes));
-    if(Array.from(sum,n=>n.toString(16).padStart(2,'0')).join('')!==hash)throw Error('更新校验失败');
-    // 只编译校验过的核心，绝不执行下载文件的引导代码，不向核心传递油猴 API。
-    return new Function('mqUpdates',source);
+       field('updateURL')!==base+'meta.js'||field('downloadURL')!==base+'user.js'||!valid(version))return null;
+    return version;
   }
   async function check(){
-    if(checked||standalone)return;
+    if(checked||standalone||!fetchMeta)return;
     checked=true;
-    let remote;
+    let timer;
     try{
-      remote=metadata(await get('meta'));
-      if(!newer(remote.version,running))return;
-      if(remote.hash===failedHash||!supported||remote.api!=='1'||!/^[0-9a-f]{64}$/.test(remote.hash))return notify(remote.version,false);
-      const full=await get('user');
-      if(metadata(full).head!==remote.head)throw Error('主文件与版本信息暂未同步');
-      const begin='\n// MQ-CORE-BEGIN-1\n',end='\n// MQ-CORE-END-1\n';
-      const i=full.indexOf(begin),j=full.lastIndexOf(end);
-      if(i<0||j<=i+begin.length||full.slice(j+end.length).trim()!=='});')throw Error('更新文件不完整');
-      const record={version:remote.version,hash:remote.hash,source:full.slice(i+begin.length,j)};
-      await compile(record); // 下载阶段只检查语法，不运行。
-      const prev=read();
-      if(!prev||!newer(prev.version,record.version))await GM_setValue(slot,record);
-      const saved=read();
-      if(!saved||saved.hash!==record.hash||saved.version!==record.version||saved.source!==record.source)throw Error('未写入');
-      notify(record.version,true);
-    }catch{
-      if(remote&&newer(remote.version,running))notify(remote.version,false);
-    }
+      const gate=new AbortController();
+      timer=setTimeout(()=>gate.abort(),8000);
+      const res=await fetchMeta(base+'meta.js?mq='+Date.now(),{
+        method:'GET',credentials:'omit',referrerPolicy:'no-referrer',
+        cache:'no-store',redirect:'error',signal:gate.signal
+      });
+      if(!res.ok||Number(res.headers?.get?.('content-length')||0)>12288)return;
+      const version=metadata(await res.text());
+      if(!newer(version,installed))return;
+      notice={version,link:base+'user.js'};
+      if(listener)listener(notice);
+    }catch{}finally{if(timer!==undefined)clearTimeout(timer);}
   }
-  function launch(run){
-    const value=run(ui);
-    if(!standalone){
-      const enter=()=>{if(/^\/(?:index\.html)?$/.test(location.pathname)||document.getElementById?.('mega-readonly-v3-panel'))void check();};
-      if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',enter,{once:true});
-      else enter();
-    }
-    return value;
+  const value=embedded(ui);
+  if(!standalone){
+    const enter=()=>{if(/^\/(?:index\.html)?$/.test(location.pathname)||document.getElementById?.('mega-readonly-v3-panel'))void check();};
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',enter,{once:true});
+    else enter();
   }
-  const cached=read();
-  if(!cached||!newer(cached.version,installed)){
-    if(cached)forget(cached);
-    return launch(embedded);
-  }
-  // 启动不等待网络；本地缓存校验、编译或同步启动失败则退回内置版。
-  return compile(cached).then(run=>{
-    running=cached.version;
-    return launch(run);
-  }).catch(()=>{
-    failedHash=cached.hash;forget(cached);running=installed;
-    return launch(embedded);
-  });
+  return value;
 })(function mqCore(mqUpdates){
 // MQ-CORE-BEGIN-1
 'use strict';
@@ -5009,18 +4935,15 @@ function mqAwayWindow(){
   createAwayPage(main,true);
 }
 
-const MQ_VERSION='3.22.0';
+const MQ_VERSION='3.22.1';
 function mqUpdateNotice(panel,firstPane,el){
-  const tip=el('a',null,'display:block;padding:5px 10px;color:#09594c;background:#e2f7ed;font-size:12px;text-align:center;text-decoration:none;');
+  const tip=el('a',null,'display:none;padding:5px 10px;color:#09594c;background:#e2f7ed;font-size:12px;text-align:center;text-decoration:none;');
   tip.hidden=true;
   panel.insertBefore(tip,firstPane);
-  const stop=mqUpdates.subscribe(({version,ready,link})=>{
-    if(ready)tip.textContent='v'+version+' 已就绪 · 下次刷新生效';
-    else{
-      tip.href=link;tip.target='_blank';tip.rel='noopener noreferrer';
-      tip.textContent='v'+version+' 未能自动载入 · 用油猴更新';
-    }
-    tip.hidden=false;
+  const stop=mqUpdates.subscribe(({version,link})=>{
+    tip.href=link;tip.target='_blank';tip.rel='noopener noreferrer';
+    tip.textContent='发现新版本 v'+version+' · 点击更新';
+    tip.hidden=false;tip.style.display='block';
   });
   return {stop};
 }
