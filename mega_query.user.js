@@ -3732,7 +3732,7 @@ function createUnderUI(el,getSave,mobile,sync,onFilled){
   inspectPanel.id=ID+'-reward-forecast';inspectPanel.hidden=true;
   scanBtn.setAttribute('aria-controls',inspectPanel.id);scanBtn.setAttribute('aria-expanded','false');scanBtn.dataset.mqForecastToggle='true';
   const inspectControls=el('div',null,'display:flex;align-items:center;justify-content:space-between;gap:6px;');
-  const inspectState=el('span','首次展开自动预测','font-size:12px;color:#657789;flex:1;');
+  const inspectState=el('span','点击「开始预测」查看收益','font-size:12px;color:#657789;flex:1;');
   const inspectRun=btn('开始预测',()=>{if(!busy){inspectRequested=true;start('inspect');}});
   inspectControls.append(inspectState,inspectRun);inspectPanel.append(inspectControls,inspectOut);
   inspectState.setAttribute('role','status');
@@ -3767,23 +3767,21 @@ function createUnderUI(el,getSave,mobile,sync,onFilled){
   let activeKey='',watchDay='',starting=false;
   let selected=[],task=null,busy=false,plan=null,planSnapshot=null,inspect=null,inspectSig='',lastStatus='',lastPlan='',lastCustom='',mode='',customSig='',lastSelection='';
   let inspectOpen=false,inspectRequested=false,inspectStale=false;
-  function syncInspectUI(){
+  function syncInspectVisibility(){
     inspectPanel.hidden=!inspectOpen;
     scanBtn.setAttribute('aria-expanded',String(inspectOpen));
-    scanBtn.textContent='收益预测'+(busy&&mode==='inspect'?' · 计算中':'')+(inspectOpen?' ▾':' ▸');
+    scanBtn.textContent='收益预测'+(inspectOpen?' ▾':' ▸');
+  }
+  function syncInspectUI(){
     inspectRun.disabled=busy;
     inspectRun.textContent=busy&&mode==='inspect'?'预测中…':inspect?'重新预测':'开始预测';
     inspectState.textContent=busy&&mode==='inspect'?'正在预测收益…':
       inspectStale?'派遣或奖励已变化，以下是旧结果，请重新预测':
-      inspect?'':inspectRequested?'暂无有效预测结果，请重新预测':'首次展开自动预测';
+      inspect?'':inspectRequested?'暂无有效预测结果，请重新预测':'点击「开始预测」查看收益';
   }
   function toggleInspect(){
     inspectOpen=!inspectOpen;
-    syncInspectUI();
-    if(inspectOpen&&!inspectRequested&&!inspect&&!busy){
-      inspectRequested=true;
-      start('inspect');
-    }
+    syncInspectVisibility();
   }
   // 仅在具体执行条件冲突时修复剩余队伍。普通同步不触发模拟。
   let pendingMiss=null,reviewAt=0;
