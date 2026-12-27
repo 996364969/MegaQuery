@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mega石查询
 // @namespace    local.pokecatch.mega-query
-// @version      3.22.1
+// @version      3.22.2
 // @description  Mega 石、路闪、地下通道配队与收益预测、离线预测。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
@@ -16,7 +16,7 @@
 (function mqBootstrap(embedded){
   'use strict';
   if(location.origin!=='https://pokecatch-online.app')return;
-  const installed='3.22.1',base='https://raw.githubusercontent.com/996364969/MegaQuery/main/mega_query.';
+  const installed='3.22.2',base='https://raw.githubusercontent.com/996364969/MegaQuery/main/mega_query.';
   const standalone=/^\/privacy\/?$/.test(location.pathname)&&location.hash?.startsWith('#mq-away=');
   const fetchMeta=typeof window.fetch==='function'?window.fetch.bind(window):null;
   const valid=v=>typeof v==='string'&&/^\d{1,7}(?:\.\d{1,7}){1,3}$/.test(v);
@@ -4376,7 +4376,7 @@ function createUnderUI(el,getSave,mobile,sync,onFilled){
     const shortcuts=[100,200,300,1000].filter(n=>n<=max).map(n=>{
       const b=btn(String(n),()=>{input.value=String(n);update(true);});bar.append(b);return [b,n];
     });
-    const colors=['#c1cde0','#63d6ff','#cdabff','#ffd378','#ff929f','#8be4c9','#c1cde0','#c1cde0'];
+    const colors=['#526779','#1d5d96','#74449f','#92550b','#ac3047','#10685e','#6d5942','#526779'];
     const labels=[...UG_TIER,'糖果','化石','石板'];
     function pill(t,n){const x=make('span','mq-pill',labels[t]+'×'+n);x.style.color=colors[t];x.style.backgroundColor=colors[t]+'1a';return x;}
     const tiles=runs.map((trip,i)=>{
@@ -4935,7 +4935,7 @@ function mqAwayWindow(){
   createAwayPage(main,true);
 }
 
-const MQ_VERSION='3.22.1';
+const MQ_VERSION='3.22.2';
 function mqUpdateNotice(panel,firstPane,el){
   const tip=el('a',null,'display:none;padding:5px 10px;color:#09594c;background:#e2f7ed;font-size:12px;text-align:center;text-decoration:none;');
   tip.hidden=true;
@@ -4963,7 +4963,7 @@ function show(){
     const mobile=()=>window.matchMedia("(max-width: 700px), (pointer: coarse)").matches;
     const expandedCSS='position:fixed;right:12px;top:12px;z-index:2147483647;width:min(450px,calc(100vw - 24px));max-height:90vh;max-height:90dvh;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;background:#f6f8fc;color:#172d43;border:1px solid #c7d4e0;border-radius:16px;box-shadow:0 12px 42px #0b20332e;font:13px/1.48 system-ui,-apple-system,"PingFang SC",sans-serif;text-align:left;letter-spacing:normal;color-scheme:light;';
     const panel=el('section',null,expandedCSS);
-    panel.id=ID;panel.dataset.megaVersion='3.22.0';
+    panel.id=ID;panel.dataset.megaVersion='3.22.2';
     const style=el('style');
     style.textContent=`
     #${ID} *{box-sizing:border-box;min-width:0;line-height:1.48;letter-spacing:normal;text-transform:none}
@@ -5000,30 +5000,30 @@ function show(){
     #${ID} [data-mq-fill]:disabled{background:#e7edf0;color:#71818e;border-color:#dae3e8;cursor:default;opacity:.85}
     #${ID} .mq-main{background:#126d67;color:#fff;border-color:#126d67;font-weight:650}
     #${ID} .mq-prediction:empty{display:none!important}
-    #${ID} .mq-forecast{background:#141e32;color:#ecf4ff;font-size:12px;line-height:1.45;border-radius:13px;padding:9px;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-    #${ID} .mq-forecast .mq-fhead{color:#eff8ff;padding:2px 2px 6px;font-size:14px}
+    #${ID} .mq-forecast{background:#f6f8fc;color:#172d43;border:1px solid #dfe7ef;font-size:12px;line-height:1.45;border-radius:11px;padding:9px;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+    #${ID} .mq-forecast .mq-fhead{color:#173f53;padding:2px 2px 6px;font-size:14px}
     #${ID} .mq-trips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
-    #${ID} .mq-trip,#${ID} .mq-yield,#${ID} .mq-target button{border:1px solid #31415b;background:#202c45;border-radius:9px;color:#eff5ff}
+    #${ID} .mq-trip,#${ID} .mq-yield,#${ID} .mq-target button{border:1px solid #d6e0e9;background:#ffffff;border-radius:9px;color:#375166}
     #${ID} .mq-trip{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:5px 0;min-width:0;font-weight:600;line-height:1.2;min-height:65px}
     #${ID} .mq-tripno{display:flex;align-items:baseline;justify-content:center;flex-wrap:wrap;column-gap:3px}
-    #${ID} .mq-forecast small{font-size:11px;color:#afc2dc;font-weight:500}
-    #${ID} .mq-forecast [aria-pressed=true],#${ID} .mq-yield.mq-pickbest{border-color:#65dbff;box-shadow:inset 0 0 0 1px #65dbff;background:#203850}
+    #${ID} .mq-forecast small{font-size:11px;color:#61788d;font-weight:500}
+    #${ID} .mq-forecast [aria-pressed=true],#${ID} .mq-yield.mq-pickbest{border-color:#126d67;box-shadow:inset 0 0 0 1px #a7d8ca;background:#eefaf5}
     #${ID} .mq-target,#${ID} .mq-target label,#${ID} .mq-pills,#${ID} .mq-yhead,#${ID} .mq-floorline,#${ID} .mq-fcaption{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-    #${ID} .mq-target{margin:9px 0 4px;color:#c0cfe1}
+    #${ID} .mq-target{margin:9px 0 4px;color:#46637a}
     #${ID} .mq-target label{margin-right:auto}
-    #${ID} .mq-target input[type=number]{background:#0f1729;color:#fff;border:1px solid #455974;width:60px;font-size:16px;padding:2px;text-align:center;appearance:textfield}
+    #${ID} .mq-target input[type=number]{background:#ffffff;color:#19344a;border:1px solid #c6d4df;width:60px;font-size:16px;padding:2px;text-align:center;appearance:textfield}
     #${ID} .mq-target input::-webkit-inner-spin-button{appearance:none}
     #${ID} .mq-target button{font-size:12px;flex:1;min-width:32px;padding:3px;min-height:33px}
-    #${ID} .mq-fnote,#${ID} .mq-fcaption span{font-size:11px;color:#abbed7}
+    #${ID} .mq-fnote,#${ID} .mq-fcaption span{font-size:11px;color:#61788d}
     #${ID} .mq-yields{display:grid;gap:7px;margin-top:8px}
-    #${ID} .mq-fcaption,#${ID} .mq-floorline{justify-content:space-between;color:#c1d2ea}
+    #${ID} .mq-fcaption,#${ID} .mq-floorline{justify-content:space-between;color:#46637a}
     #${ID} .mq-yield{padding:9px;display:grid;gap:5px;min-width:0}
     #${ID} .mq-yhead{font-size:14px;gap:8px}
-    #${ID} .mq-yhead span,#${ID} .mq-floorline b{color:#83e4ff;font-size:12px}
+    #${ID} .mq-yhead span,#${ID} .mq-floorline b{color:#126d67;font-size:12px}
     #${ID} .mq-yhead small{margin-left:auto;font-size:12px}
     #${ID} .mq-pill{font-size:12px;display:inline-block;padding:2px 4px;border-radius:5px;font-weight:650;white-space:nowrap}
     #${ID} .mq-layer{display:grid;grid-template-columns:30px 1fr;gap:5px;line-height:1.55}
-    #${ID} .mq-layers summary{color:#b5cbe2;font-size:11px;padding:6px 0 2px;border-top:1px solid #ffffff20}
+    #${ID} .mq-layers summary{color:#526779;font-size:11px;padding:6px 0 2px;border-top:1px solid #dfe7ef}
     @media(max-width:370px){#${ID} .mq-tripno{font-size:11px}#${ID} .mq-tripno small{font-size:10px}#${ID} .mq-forecast{padding:6px}#${ID} .mq-trips{gap:3px}}
 
     #${ID} .mq-metrics{display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap;color:#46637a;font-size:12px;margin:0 1px 8px}
@@ -5320,7 +5320,7 @@ function show(){
     if(!result.collected.length){const tr=el('tr'),td=el('td','暂无已集齐的 Mega 石','padding:8px;color:#64748b;');td.colSpan=3;tr.append(td);collectedBody.append(tr);}
     }
     drawMega();table.append(tbody);scroll.append(table);megaPane.append(scroll,collectedDetails);
-    const foot=()=>`v3.22.0 · ${result.versionKnown?'自动刷新':'版本未核对，仅供参考'}`;
+    const foot=()=>`v3.22.2 · ${result.versionKnown?'自动刷新':'版本未核对，仅供参考'}`;
     const footer=el('div',foot(),'padding:7px 12px;border-top:1px solid #ddd;color:#525b65;font-size:11px;');megaPane.append(footer);
     const tab=el('button',`Mega 石 ${result.owned}/${result.total}`,'display:none;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;box-sizing:border-box;writing-mode:vertical-rl;padding:12px 8px;border:1px solid #b8c0ca;border-right:0;border-radius:9px 0 0 9px;background:#fff;color:#20252b;box-shadow:0 2px 12px #0003;font:600 13px/1.4 system-ui,sans-serif;');
     tab.type='button';tab.title='点击展开 · 上下拖动';tab.setAttribute('aria-label','展开 Mega 石查询，可上下拖动');tab.setAttribute('aria-expanded','true');
@@ -5431,7 +5431,7 @@ function mqInit(){if(typeof navigator!=='undefined')mqRegisterGame();return boot
 // Wait for initial save availability; automatic read-only UI refresh after boot.
 let attempts=0;
 function boot(){
-  if(document.getElementById?.(ID)?.dataset?.megaVersion==='3.22.0')return;
+  if(document.getElementById?.(ID)?.dataset?.megaVersion==='3.22.2')return;
   if(!document.body || !localStorage.getItem('gachamon-save-v1')){
     if(++attempts<40) setTimeout(boot,500);
     else console.warn('Mega 石：未找到存档，请进入游戏后刷新页面。');
