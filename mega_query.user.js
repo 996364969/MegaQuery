@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mega石查询
 // @namespace    local.pokecatch.mega-query
-// @version      3.22.3
+// @version      3.22.4
 // @description  Mega 石、路闪、地下通道配队与收益预测、离线预测。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
@@ -16,7 +16,7 @@
 (function mqBootstrap(embedded){
   'use strict';
   if(location.origin!=='https://pokecatch-online.app')return;
-  const installed='3.22.3',base='https://raw.githubusercontent.com/996364969/MegaQuery/main/mega_query.';
+  const installed='3.22.4',base='https://raw.githubusercontent.com/996364969/MegaQuery/main/mega_query.';
   const standalone=/^\/privacy\/?$/.test(location.pathname)&&location.hash?.startsWith('#mq-away=');
   const fetchMeta=typeof window.fetch==='function'?window.fetch.bind(window):null;
   const valid=v=>typeof v==='string'&&/^\d{1,7}(?:\.\d{1,7}){1,3}$/.test(v);
@@ -4941,7 +4941,7 @@ function mqAwayWindow(){
   createAwayPage(main,true);
 }
 
-const MQ_VERSION='3.22.3';
+const MQ_VERSION='3.22.4';
 function mqUpdateNotice(panel,firstPane,el){
   const tip=el('a',null,'display:block;padding:5px 10px;color:#09594c;background:#e2f7ed;font-size:12px;text-align:center;text-decoration:none;');
   tip.hidden=true;
@@ -4977,7 +4977,7 @@ function show(){
     const mobile=()=>window.matchMedia("(max-width: 700px), (pointer: coarse)").matches;
     const expandedCSS='position:fixed;right:12px;top:12px;z-index:2147483647;width:min(450px,calc(100vw - 24px));max-height:90vh;max-height:90dvh;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;background:#f6f8fc;color:#172d43;border:1px solid #c7d4e0;border-radius:16px;box-shadow:0 12px 42px #0b20332e;font:13px/1.48 system-ui,-apple-system,"PingFang SC",sans-serif;text-align:left;letter-spacing:normal;color-scheme:light;';
     const panel=el('section',null,expandedCSS);
-    panel.id=ID;panel.dataset.megaVersion='3.22.3';
+    panel.id=ID;panel.dataset.megaVersion='3.22.4';
     const style=el('style');
     style.textContent=`
     #${ID} *{box-sizing:border-box;min-width:0;line-height:1.48;letter-spacing:normal;text-transform:none}
@@ -5335,7 +5335,7 @@ function show(){
     if(!result.collected.length){const tr=el('tr'),td=el('td','暂无已集齐的 Mega 石','padding:8px;color:#64748b;');td.colSpan=3;tr.append(td);collectedBody.append(tr);}
     }
     drawMega();table.append(tbody);scroll.append(table);megaPane.append(scroll,collectedDetails);
-    const foot=()=>`v3.22.3 · ${result.versionKnown?'自动刷新':'版本未核对，仅供参考'}`;
+    const foot=()=>`v3.22.4 · ${result.versionKnown?'自动刷新':'版本未核对，仅供参考'}`;
     const footer=el('div',foot(),'padding:7px 12px;border-top:1px solid #ddd;color:#525b65;font-size:11px;');megaPane.append(footer);
     const tab=el('button',`Mega 石 ${result.owned}/${result.total}`,'display:none;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;box-sizing:border-box;writing-mode:vertical-rl;padding:12px 8px;border:1px solid #b8c0ca;border-right:0;border-radius:9px 0 0 9px;background:#fff;color:#20252b;box-shadow:0 2px 12px #0003;font:600 13px/1.4 system-ui,sans-serif;');
     tab.type='button';tab.title='点击展开 · 上下拖动';tab.setAttribute('aria-label','展开 Mega 石查询，可上下拖动');tab.setAttribute('aria-expanded','true');
@@ -5446,7 +5446,7 @@ function mqInit(){if(typeof navigator!=='undefined')mqRegisterGame();return boot
 // Wait for initial save availability; automatic read-only UI refresh after boot.
 let attempts=0;
 function boot(){
-  if(document.getElementById?.(ID)?.dataset?.megaVersion==='3.22.3')return;
+  if(document.getElementById?.(ID)?.dataset?.megaVersion==='3.22.4')return;
   if(!document.body || !localStorage.getItem('gachamon-save-v1')){
     if(++attempts<40) setTimeout(boot,500);
     else console.warn('Mega 石：未找到存档，请进入游戏后刷新页面。');
