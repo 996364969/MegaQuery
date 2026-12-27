@@ -4979,6 +4979,9 @@ function mqTasteCard(root,el,m,plan){
     .stats,.note{font-size:11.5px;color:#b2c4dc;margin-top:4px}
     .advice{margin:8px 0 6px;padding:7px 9px;background:#27354e;border-radius:8px;line-height:1.5}
     .advice b{display:block;color:#ffdb88;font-size:13px}
+    .advice .pairing{display:flex;align-items:baseline;flex-wrap:wrap;gap:1px 9px}
+    .pairing span{white-space:nowrap;color:#86dfca}
+    .pairing span:last-child{color:#ffb9c3}
     .after{color:#d7e7fa;font-size:12px}
     .line{display:grid;grid-template-columns:14% 44% 42%;align-items:center;min-height:clamp(19px,3.5vh,26px);border-top:1px solid #ffffff12;padding:0 4px}
     .line span:first-child{color:#a7bad6}
@@ -4997,17 +5000,25 @@ function mqTasteCard(root,el,m,plan){
   const title=node('div','title');title.append(el('b',ugName(m)),el('span','彩虹方块 · 未来 10 次'));box.append(title);
   if(atk!=null)box.append(node('div','stats','种族值　物攻 '+atk+'　特攻 '+spa+(atk===spa&&like?'　按当前招式推荐':'')));
   const advice=node('div','advice');
+  function pairing(up,down){
+    const row=node('b','pairing');
+    const label=k=>MQTasteLabels[k].replace(' · ','（')+'）';
+    row.append(el('span','建议口味 '+label(up)),el('span','嫌弃 '+label(down)));
+    advice.append(row);
+  }
   if(hate){
-    const label=MQTasteLabels[hate];
-    const stop=keep?'当前已符合，保留':first?'第 '+first+' 次可停':'前 100 次未中';
-    advice.append(el('b','建议嫌弃 '+label+' · '+stop));
+    pairing(like,hate);
+    const stop=keep?'嫌弃已符合，可保留':first?'第 '+first+' 次可停':'前 100 次未命中嫌弃项';
     const color=like==='atk'?'红色':'蓝色',stat=like==='atk'?'物攻':'特攻';
-    const follow=feed===0?stat+'已达 +20%':feed!=null?(keep?'继续喂':'命中后喂')+color+'方块 ×'+feed+' → '+stat+' +20%':'建议培养 '+MQTasteLabels[like];
-    advice.append(node('div','after',follow));
-    if(!keep&&first)advice.append(node('div','after',both?'嫌弃和喜欢同时命中 · 第 '+both+' 次':'前 100 次未同时命中两项'));
+    const follow=feed===0?stat+'已达 +20%':feed!=null?(keep?'补':'')+color+'方块 ×'+feed+' → '+stat+' +20%':'建议培养 '+MQTasteLabels[like];
+    advice.append(node('div','after',stop+(keep||first?' · '+follow:'')));
+    if(!keep&&first)advice.append(node('div','after',both?'两项同时命中 · 第 '+both+' 次':'前 100 次未同时命中两项'));
   }else if(atk!=null){
     advice.append(el('b','双攻相同 · 按主攻招式选择'));
-    for(const k of ['spa','atk'])advice.append(node('div','after',(k==='spa'?'物攻流嫌涩':'特攻流嫌辣')+' · '+(current?.h===k?'当前可保留':hits[k]?'第 '+hits[k]+' 次可停':'前 100 次未中')));
+    for(const k of ['spa','atk']){
+      pairing(k==='spa'?'atk':'spa',k);
+      advice.append(node('div','after',current?.h===k?'嫌弃已符合，可保留':hits[k]?'第 '+hits[k]+' 次嫌弃命中，可停':'前 100 次未命中嫌弃项'));
+    }
   }else advice.append(el('b','暂无该形态的种族值，仅显示预测'));
   box.append(advice);
   function line(kind,a,b,c){const row=node('div','line '+kind);for(const v of [a,b,c])row.append(el('span',v));box.append(row);}
