@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Mega石查询
 // @namespace    local.pokecatch.mega-query
-// @version      3.20.0
-// @description  Mega 石、路闪、好友借用配队与离线预测。
+// @version      3.21.0
+// @description  Mega 石、路闪、地下通道配队与收益预测、离线预测。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
 // @sandbox      raw
