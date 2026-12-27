@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Mega石查询
 // @namespace    local.pokecatch.mega-query
-// @version      3.22.8
-// @description  Mega 石、路闪、地下通道配队与收益预测、离线预测。
+// @version      3.23.0
+// @description  Mega 石、路闪、口味预测、地下通道配队与收益预测、离线预测。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
 // @sandbox      raw
@@ -4907,7 +4907,218 @@ function mqAwayWindow(){
   createAwayPage(main,true);
 }
 
-const MQ_VERSION='3.22.8';
+// 取自本版游戏图鉴的当前形态双攻和招式类别，彩虹、彩色方块使用同版 TASTES 规则。
+const mqOffense={"1":[49,65],"2":[62,80],"3":[82,100],"4":[52,60],"5":[64,80],"6":[84,109],"7":[48,50],"8":[63,65],"9":[83,85],"10":[30,20],"11":[20,25],"12":[45,90],"13":[35,20],"14":[25,25],"15":[90,45],"16":[45,35],"17":[60,50],"18":[80,70],"19":[56,25],"20":[81,50],"21":[60,31],"22":[90,61],"23":[60,40],"24":[95,65],"25":[55,50],"26":[90,90],"27":[75,20],"28":[100,45],"29":[47,40],"30":[62,55],"31":[92,75],"32":[57,40],"33":[72,55],"34":[102,85],"35":[45,60],"36":[70,95],"37":[41,50],"38":[76,81],"39":[45,45],"40":[70,85],"41":[45,30],"42":[80,65],"43":[50,75],"44":[65,85],"45":[80,110],"46":[70,45],"47":[95,60],"48":[55,40],"49":[65,90],"50":[55,35],"51":[100,50],"52":[45,40],"53":[70,65],"54":[52,65],"55":[82,95],"56":[80,35],"57":[105,60],"58":[70,70],"59":[110,100],"60":[50,40],"61":[65,50],"62":[95,70],"63":[20,105],"64":[35,120],"65":[50,135],"66":[80,35],"67":[100,50],"68":[130,65],"69":[75,70],"70":[90,85],"71":[105,100],"72":[40,50],"73":[70,80],"74":[80,30],"75":[95,45],"76":[120,55],"77":[85,65],"78":[100,80],"79":[65,40],"80":[75,100],"81":[35,95],"82":[60,120],"83":[90,58],"84":[85,35],"85":[110,60],"86":[45,45],"87":[70,70],"88":[80,40],"89":[105,65],"90":[65,45],"91":[95,85],"92":[35,100],"93":[50,115],"94":[65,130],"95":[45,30],"96":[48,43],"97":[73,73],"98":[105,25],"99":[130,50],"100":[30,55],"101":[50,80],"102":[40,60],"103":[95,125],"104":[50,40],"105":[80,50],"106":[120,35],"107":[105,35],"108":[55,60],"109":[65,60],"110":[90,85],"111":[85,30],"112":[130,45],"113":[5,35],"114":[55,100],"115":[95,40],"116":[40,70],"117":[65,95],"118":[67,35],"119":[92,65],"120":[45,70],"121":[75,100],"122":[45,100],"123":[110,55],"124":[50,115],"125":[83,95],"126":[95,100],"127":[125,55],"128":[100,40],"129":[10,15],"130":[125,60],"131":[85,85],"132":[48,48],"133":[55,45],"134":[65,110],"135":[65,110],"136":[130,95],"137":[60,85],"138":[40,90],"139":[60,115],"140":[80,55],"141":[115,65],"142":[105,60],"143":[110,65],"144":[85,95],"145":[90,125],"146":[100,125],"147":[64,50],"148":[84,70],"149":[134,100],"150":[110,154],"151":[100,100],"152":[49,49],"153":[62,63],"154":[82,83],"155":[52,60],"156":[64,80],"157":[84,109],"158":[65,44],"159":[80,59],"160":[105,79],"161":[46,35],"162":[76,45],"163":[30,36],"164":[50,86],"165":[20,40],"166":[35,55],"167":[60,40],"168":[90,60],"169":[90,70],"170":[38,56],"171":[58,76],"172":[40,35],"173":[25,45],"174":[30,40],"175":[20,40],"176":[40,80],"177":[50,70],"178":[75,95],"179":[40,65],"180":[55,80],"181":[75,115],"182":[80,90],"183":[20,20],"184":[50,60],"185":[100,30],"186":[75,90],"187":[35,35],"188":[45,45],"189":[55,55],"190":[70,40],"191":[30,30],"192":[75,105],"193":[65,75],"194":[45,25],"195":[85,65],"196":[65,130],"197":[65,60],"198":[85,85],"199":[75,100],"200":[60,85],"201":[72,72],"202":[33,33],"203":[80,90],"204":[65,35],"205":[90,60],"206":[70,65],"207":[75,35],"208":[85,55],"209":[80,40],"210":[120,60],"211":[95,55],"212":[130,55],"213":[10,10],"214":[125,40],"215":[95,35],"216":[80,50],"217":[130,75],"218":[40,70],"219":[50,90],"220":[50,30],"221":[100,60],"222":[55,65],"223":[65,65],"224":[105,105],"225":[55,65],"226":[40,80],"227":[80,40],"228":[60,80],"229":[90,110],"230":[95,95],"231":[60,40],"232":[120,60],"233":[80,105],"234":[95,85],"235":[20,20],"236":[35,35],"237":[95,35],"238":[30,85],"239":[63,65],"240":[75,70],"241":[80,40],"242":[10,75],"243":[85,115],"244":[115,90],"245":[75,90],"246":[64,45],"247":[84,65],"248":[134,95],"249":[90,90],"250":[130,110],"251":[100,100],"252":[45,65],"253":[65,85],"254":[85,105],"255":[60,70],"256":[85,85],"257":[120,110],"258":[70,50],"259":[85,60],"260":[110,85],"261":[55,30],"262":[90,60],"263":[30,30],"264":[70,50],"265":[45,20],"266":[35,25],"267":[70,100],"268":[35,25],"269":[50,50],"270":[30,40],"271":[50,60],"272":[70,90],"273":[40,30],"274":[70,60],"275":[100,90],"276":[55,30],"277":[85,75],"278":[30,55],"279":[50,95],"280":[25,45],"281":[35,65],"282":[65,125],"283":[30,50],"284":[60,100],"285":[40,40],"286":[130,60],"287":[60,35],"288":[80,55],"289":[160,95],"290":[45,30],"291":[90,50],"292":[90,30],"293":[51,51],"294":[71,71],"295":[91,91],"296":[60,20],"297":[120,40],"298":[20,20],"299":[45,45],"300":[45,35],"301":[65,55],"302":[75,65],"303":[85,55],"304":[70,40],"305":[90,50],"306":[110,60],"307":[40,40],"308":[60,60],"309":[45,65],"310":[75,105],"311":[50,85],"312":[40,75],"313":[73,47],"314":[47,73],"315":[60,100],"316":[43,43],"317":[73,73],"318":[90,65],"319":[120,95],"320":[70,70],"321":[90,90],"322":[60,65],"323":[100,105],"324":[85,85],"325":[25,70],"326":[45,90],"327":[60,60],"328":[100,45],"329":[70,50],"330":[100,80],"331":[85,85],"332":[115,115],"333":[40,40],"334":[70,70],"335":[115,60],"336":[100,100],"337":[55,95],"338":[95,55],"339":[48,46],"340":[78,76],"341":[80,50],"342":[120,90],"343":[40,40],"344":[70,70],"345":[41,61],"346":[81,81],"347":[95,40],"348":[125,70],"349":[15,10],"350":[60,100],"351":[70,70],"352":[90,60],"353":[75,63],"354":[115,83],"355":[40,30],"356":[70,60],"357":[68,72],"358":[50,95],"359":[130,75],"360":[23,23],"361":[50,50],"362":[80,80],"363":[40,55],"364":[60,75],"365":[80,95],"366":[64,74],"367":[104,94],"368":[84,114],"369":[90,45],"370":[30,40],"371":[75,40],"372":[95,60],"373":[135,110],"374":[55,35],"375":[75,55],"376":[135,95],"377":[100,50],"378":[50,100],"379":[75,75],"380":[80,110],"381":[90,130],"382":[100,150],"383":[150,100],"384":[150,150],"385":[100,100],"386":[150,150],"387":[68,45],"388":[89,55],"389":[109,75],"390":[58,58],"391":[78,78],"392":[104,104],"393":[51,61],"394":[66,81],"395":[86,111],"396":[55,30],"397":[75,40],"398":[120,50],"399":[45,35],"400":[85,55],"401":[25,25],"402":[85,55],"403":[65,40],"404":[85,60],"405":[120,95],"406":[30,50],"407":[70,125],"408":[125,30],"409":[165,65],"410":[42,42],"411":[52,47],"412":[29,29],"413":[59,79],"414":[94,94],"415":[30,30],"416":[80,80],"417":[45,45],"418":[65,60],"419":[105,85],"420":[35,62],"421":[60,87],"422":[48,57],"423":[83,92],"424":[100,60],"425":[50,60],"426":[80,90],"427":[66,44],"428":[76,54],"429":[60,105],"430":[125,105],"431":[55,42],"432":[82,64],"433":[30,65],"434":[63,41],"435":[93,71],"436":[24,24],"437":[89,79],"438":[80,10],"439":[25,70],"440":[5,15],"441":[65,92],"442":[92,92],"443":[70,40],"444":[90,50],"445":[130,80],"446":[85,40],"447":[70,35],"448":[110,115],"449":[72,38],"450":[112,68],"451":[50,30],"452":[90,60],"453":[61,61],"454":[106,86],"455":[100,90],"456":[49,49],"457":[69,69],"458":[20,60],"459":[62,62],"460":[92,92],"461":[120,45],"462":[70,130],"463":[85,80],"464":[140,55],"465":[100,110],"466":[123,95],"467":[95,125],"468":[50,120],"469":[76,116],"470":[110,60],"471":[60,130],"472":[95,45],"473":[130,70],"474":[80,135],"475":[125,65],"476":[55,75],"477":[100,65],"478":[80,80],"479":[50,95],"480":[75,75],"481":[105,105],"482":[125,125],"483":[120,150],"484":[120,150],"485":[90,130],"486":[160,80],"487":[100,100],"488":[70,75],"489":[80,80],"490":[100,100],"491":[90,135],"492":[100,100],"493":[120,120],"494":[100,100],"495":[45,45],"496":[60,60],"497":[75,75],"498":[63,45],"499":[93,70],"500":[123,100],"501":[55,63],"502":[75,83],"503":[100,108],"504":[55,35],"505":[85,60],"506":[60,25],"507":[80,35],"508":[110,45],"509":[50,50],"510":[88,88],"511":[53,53],"512":[98,98],"513":[53,53],"514":[98,98],"515":[53,53],"516":[98,98],"517":[25,67],"518":[55,107],"519":[55,36],"520":[77,50],"521":[115,65],"522":[60,50],"523":[100,80],"524":[75,25],"525":[105,50],"526":[135,60],"527":[45,55],"528":[57,77],"529":[85,30],"530":[135,50],"531":[60,60],"532":[80,25],"533":[105,40],"534":[140,55],"535":[50,50],"536":[65,65],"537":[95,85],"538":[100,30],"539":[125,30],"540":[53,40],"541":[63,50],"542":[103,70],"543":[45,30],"544":[55,40],"545":[100,55],"546":[27,37],"547":[67,77],"548":[35,70],"549":[60,110],"550":[92,80],"551":[72,35],"552":[82,45],"553":[117,65],"554":[90,15],"555":[140,30],"556":[86,106],"557":[65,35],"558":[105,65],"559":[75,35],"560":[90,45],"561":[58,103],"562":[30,55],"563":[50,95],"564":[78,53],"565":[108,83],"566":[112,74],"567":[140,112],"568":[50,40],"569":[95,60],"570":[65,80],"571":[105,120],"572":[50,40],"573":[95,65],"574":[30,55],"575":[45,75],"576":[55,95],"577":[30,105],"578":[40,125],"579":[65,125],"580":[44,44],"581":[87,87],"582":[50,65],"583":[65,80],"584":[95,110],"585":[60,40],"586":[100,60],"587":[75,75],"588":[75,40],"589":[135,60],"590":[55,55],"591":[85,85],"592":[40,65],"593":[60,85],"594":[75,40],"595":[47,57],"596":[77,97],"597":[50,24],"598":[94,54],"599":[55,45],"600":[80,70],"601":[100,70],"602":[55,45],"603":[85,75],"604":[115,105],"605":[55,85],"606":[75,125],"607":[30,65],"608":[40,95],"609":[55,145],"610":[87,30],"611":[117,40],"612":[147,60],"613":[70,60],"614":[130,70],"615":[50,95],"616":[40,40],"617":[70,100],"618":[66,81],"619":[85,55],"620":[125,95],"621":[120,60],"622":[74,35],"623":[124,55],"624":[85,40],"625":[125,60],"626":[110,40],"627":[83,37],"628":[123,57],"629":[55,45],"630":[65,55],"631":[97,105],"632":[109,48],"633":[65,45],"634":[85,65],"635":[105,125],"636":[85,50],"637":[60,135],"638":[90,90],"639":[129,72],"640":[90,90],"641":[115,125],"642":[115,125],"643":[120,150],"644":[150,120],"645":[125,115],"646":[130,130],"647":[72,129],"648":[77,128],"649":[120,120],"650":[61,48],"651":[78,56],"652":[107,74],"653":[45,62],"654":[59,90],"655":[69,114],"656":[56,62],"657":[63,83],"658":[95,103],"659":[36,32],"660":[56,50],"661":[50,40],"662":[73,56],"663":[81,74],"664":[35,27],"665":[22,27],"666":[52,90],"667":[50,73],"668":[68,109],"669":[38,61],"670":[45,75],"671":[65,112],"672":[65,62],"673":[100,97],"674":[82,46],"675":[124,69],"676":[80,65],"677":[48,63],"678":[48,83],"679":[80,35],"680":[110,45],"681":[50,50],"682":[52,63],"683":[72,99],"684":[48,59],"685":[80,85],"686":[54,37],"687":[92,68],"688":[52,39],"689":[105,54],"690":[60,60],"691":[75,97],"692":[53,58],"693":[73,120],"694":[38,61],"695":[55,109],"696":[89,45],"697":[121,69],"698":[59,67],"699":[77,99],"700":[65,110],"701":[92,74],"702":[58,81],"703":[50,50],"704":[50,55],"705":[75,83],"706":[100,110],"707":[80,80],"708":[70,50],"709":[110,65],"710":[66,44],"711":[90,58],"712":[69,32],"713":[117,44],"714":[30,45],"715":[70,97],"716":[131,131],"717":[131,131],"718":[100,81],"719":[100,100],"720":[110,150],"721":[110,130],"17201":[40,35],"20101":[72,72],"20102":[72,72],"20103":[72,72],"20104":[72,72],"20105":[72,72],"20106":[72,72],"20107":[72,72],"20108":[72,72],"20109":[72,72],"20110":[72,72],"20111":[72,72],"20112":[72,72],"20113":[72,72],"20114":[72,72],"20115":[72,72],"20116":[72,72],"20117":[72,72],"20118":[72,72],"20119":[72,72],"20120":[72,72],"20121":[72,72],"20122":[72,72],"20123":[72,72],"20124":[72,72],"20125":[72,72],"20126":[72,72],"20127":[72,72],"35101":[70,70],"35102":[70,70],"35103":[70,70],"38601":[180,180],"38602":[70,70],"38603":[95,95],"41201":[29,29],"41202":[29,29],"41301":[79,59],"41302":[69,69],"42101":[60,87],"42201":[48,57],"42301":[83,92],"47901":[65,105],"47902":[65,105],"47903":[65,105],"47904":[65,105],"47905":[65,105],"48701":[120,120],"49201":[103,120],"49301":[120,120],"49302":[120,120],"49303":[120,120],"49304":[120,120],"49305":[120,120],"49306":[120,120],"49307":[120,120],"49308":[120,120],"49309":[120,120],"49310":[120,120],"49311":[120,120],"49312":[120,120],"49313":[120,120],"49314":[120,120],"49315":[120,120],"49316":[120,120],"49317":[120,120],"52101":[115,65],"55001":[92,80],"55501":[30,140],"58501":[60,40],"58502":[60,40],"58503":[60,40],"58601":[100,60],"58602":[100,60],"58603":[100,60],"59201":[40,65],"59301":[60,85],"64101":[100,110],"64201":[105,145],"64501":[145,105],"64601":[170,120],"64602":[120,170],"64801":[128,77],"64901":[120,120],"64902":[120,120],"64903":[120,120],"64904":[120,120],"66601":[52,90],"66602":[52,90],"66603":[52,90],"66604":[52,90],"66605":[52,90],"66606":[52,90],"66607":[52,90],"66608":[52,90],"66609":[52,90],"66610":[52,90],"66611":[52,90],"66612":[52,90],"66613":[52,90],"66614":[52,90],"66615":[52,90],"66616":[52,90],"66617":[52,90],"66618":[52,90],"66619":[52,90],"66801":[68,109],"66901":[38,61],"66902":[38,61],"66903":[38,61],"66904":[38,61],"67001":[45,75],"67002":[45,75],"67003":[45,75],"67004":[45,75],"67101":[65,112],"67102":[65,112],"67103":[65,112],"67104":[65,112],"67601":[80,65],"67602":[80,65],"67603":[80,65],"67604":[80,65],"67605":[80,65],"67606":[80,65],"67607":[80,65],"67608":[80,65],"67609":[80,65],"67801":[48,83],"68101":[140,140],"70031":[100,122],"70061":[130,130],"70062":[104,159],"70091":[103,135],"70151":[150,15],"70181":[80,135],"70651":[50,175],"70801":[75,130],"70941":[65,170],"71001":[66,44],"71002":[66,44],"71003":[66,44],"71101":[85,58],"71102":[95,58],"71103":[100,58],"71151":[125,60],"71271":[155,65],"71301":[155,70],"71421":[135,70],"71501":[190,154],"71502":[150,194],"71811":[95,165],"72001":[160,170],"72081":[125,55],"72121":[150,65],"72141":[185,40],"72291":[90,140],"72481":[164,95],"72541":[110,145],"72571":[160,130],"72601":[150,95],"72821":[85,165],"73021":[85,85],"73031":[147,55],"73061":[140,60],"73081":[140,80],"73101":[75,135],"73191":[140,110],"73231":[120,145],"73341":[110,110],"73541":[165,93],"73591":[150,115],"73621":[120,120],"73731":[145,120],"73761":[145,105],"73801":[100,140],"73811":[130,160],"73821":[150,180],"73831":[180,150],"73841":[180,180],"74281":[136,54],"74451":[170,120],"74481":[145,140],"74601":[132,132],"74751":[165,65],"75311":[60,80],"77191":[160,160],"90025":[55,50],"90125":[60,70],"90225":[55,50]};
+const mqTiedMove={"毒针":1,"Dard-Venin":1,"虫咬":1,"Piqûre":1,"电击":2,"Éclair":2,"雷电拳":1,"Poing Éclair":1,"十万伏特":2,"Tonnerre":2,"电光一闪":1,"Vive-Attaque":1,"二连踢":1,"Double Pied":1,"电球":2,"Boule Élek":2,"高速星星":2,"Météores":2,"摔打":1,"Souplesse":1,"铁尾":1,"Queue de Fer":1,"打雷":2,"Fatal-Foudre":2,"电磁炮":2,"Élecanon":2,"拍击":1,"Écras’Face":1,"忍耐":1,"Patience":1,"渴望":1,"Implore":1,"喷出":2,"Relâche":2,"魅惑之声":2,"Voix Enjôleuse":2,"吸取之吻":2,"Vampibaiser":2,"滚动":1,"Roulade":1,"泰山压顶":1,"Plaquage":1,"唤醒巴掌":1,"Réveil Forcé":1,"魔法闪耀":2,"Éclat Magique":2,"陀螺球":1,"Gyroballe":1,"巨声":2,"Mégaphone":2,"嬉闹":1,"Câlinerie":1,"舍身冲撞":1,"Damoclès":1,"火箭头锤":1,"Coud’Krâne":1,"火花":2,"Flammèche":2,"咬住":1,"Morsure":1,"火焰轮":1,"Roue de Feu":1,"火焰牙":1,"Crocs Feu":1,"热风":2,"Canicule":2,"报仇":1,"Vengeance":1,"咬碎":1,"Mâchouille":1,"猛撞":1,"Bélier":1,"起死回生":1,"Contre":1,"逆鳞":1,"Colère":1,"闪焰冲锋":1,"Boutefeu":1,"过热":2,"Surchauffe":2,"头锤":1,"Coup d’Boule":1,"水枪":2,"Pistolet à O":2,"冰冻之风":2,"Vent Glace":2,"泼冷水":2,"Douche Froide":2,"水之波动":2,"Vibraqua":2,"泡沫光线":2,"Bulles d’O":2,"极光束":2,"Onde Boréale":2,"攀瀑":1,"Cascade":1,"水流尾":1,"Hydro-Queue":1,"冰冻光束":2,"Laser Glace":2,"水炮":2,"Hydrocanon":2,"信号光束":2,"Rayon Signal":2,"雪崩":1,"Avalanche":1,"绝对零度":2,"Glaciation":2,"冰锥":1,"Stalactite":1,"冰旋":1,"Cryo-Pirouette":1,"暴风雪":2,"Blizzard":2,"三旋击":1,"Triple Axel":1,"念力":2,"Choc Mental":2,"幻象光线":2,"Rafale Psy":2,"意念头锤":1,"Psykoud’Boul":1,"精神强念":2,"Psyko":2,"预知未来":2,"Prescience":2,"食梦":2,"Dévorêve":2,"同步干扰":2,"Synchropeine":2,"冲浪":2,"Surf":2,"龙之波动":2,"Draco-Choc":2,"原始之力":2,"Pouvoir Antique":2,"精神利刃":1,"Coupe Psycho":1,"精神噪音":2,"Dissonance Psy":2,"精神之牙":1,"Psycho-Croc":1,"百万吨重拳":1,"Ultimapoing":1,"波导弹":2,"Aurasphère":2,"撞击":1,"Charge":1,"飞叶快刀":1,"Tranch’Herbe":1,"打草结":2,"Nœud Herbe":2,"魔法叶":2,"Feuille Magik":2,"自然之恩":1,"Don Naturel":1,"种子机关枪":1,"Balle Graine":1,"种子炸弹":1,"Canon Graine":1,"日光束":2,"Lance-Soleil":2,"日光刃":1,"Lame Solaire":1,"飞叶风暴":2,"Tempête Verte":2,"弹跳":1,"Rebond":1,"魅诱之声":2,"Voix Envoûtante":2,"蛮力":1,"Surpuissance":1,"吸取":2,"Vole-Vie":2,"妖精之风":2,"Vent Féérique":2,"燕返":1,"Aéropique":1,"急速折返":1,"Demi-Tour":1,"能量球":2,"Éco-Sphère":2,"超级吸取":2,"Méga-Sangsue":2,"起草":1,"Désherbaffe":1,"终极吸取":2,"Giga-Sangsue":2,"蛮干":1,"Effort":1,"惊吓":1,"Étonnement":1,"啄":1,"Picpic":1,"起风":2,"Tornade":2,"追打":1,"Poursuite":1,"以牙还牙":1,"Représailles":1,"大声咆哮":2,"Aboiement":2,"翅膀攻击":1,"Cru-Ailes":1,"小偷":1,"Larcin":1,"黑夜魔影":2,"Ombre Nocturne":2,"空气斩":2,"Lame d’Air":2,"泄愤":1,"Cent Rancunes":1,"恶之波动":2,"Vibrobscur":2,"双翼":1,"Double Volée":1,"欺诈":1,"Tricherie":1,"飞翔":1,"Vol":1,"暴风":2,"Vent Violent":2,"勇鸟猛攻":1,"Rapace":1,"觉醒力量":2,"Puissance Cachée":2,"双倍奉还":1,"Riposte":1,"镜面反射":2,"Voile Miroir":2,"紧束":1,"Ligotage":1,"虫之抵抗":2,"Survinsecte":2,"落石":1,"Jet-Pierres":1,"岩石封锁":1,"Tomberoche":1,"岩石爆击":1,"Boule Roc":1,"尖石攻击":1,"Lame de Roc":1,"盐水":2,"Saumure":2,"破坏光线":2,"Ultralaser":2,"缠绕":1,"Constriction":1,"章鱼桶炮":2,"Octazooka":2,"绞紧":2,"Essorage":2,"龙卷风":2,"Ouragan":2,"广域破坏":1,"Abattage":1,"鳞射":1,"Rafale Écailles":1,"热水":2,"Ébullition":2,"波动冲":1,"Aquatacle":1,"流星群":2,"Draco-Météore":2,"击掌奇袭":1,"Bluff":1,"碎岩":1,"Éclate-Roc":1,"踢倒":1,"Balayage":1,"下盘踢":1,"Balayette":1,"劈瓦":1,"Casse-Brique":1,"气象球":2,"Ball’Météo":2,"杂技":1,"Acrobatie":1,"空气利刃":2,"Tranch’Air":2,"惩罚":1,"Punition":1,"龙之俯冲":1,"Draco-Charge":1,"气旋攻击":2,"Aéroblast":2,"神鸟猛击":1,"Piqué":1,"叶刃":1,"Lame Feuille":1,"抓":1,"Griffe":1,"蓄能焰袭":1,"Nitrocharge":1,"烧尽":2,"Calcination":2,"劈开":1,"Tranche":1,"烈焰溅射":2,"Rebondifeu":2,"喷射火焰":2,"Lance-Flammes":2,"冲天拳":1,"Stratopercut":1,"大字爆炎":2,"Déflagration":2,"近身战":1,"Close Combat":1,"飞弹针":1,"Dard-Nuée":1,"投掷":1,"Dégommage":1,"抓狂":1,"Gigotage":1,"毒液冲击":2,"Choc Venin":2,"吸血":1,"Vampirisme":1,"虫鸣":2,"Bourdon":2,"污泥炸弹":2,"Bombe Beurk":2,"踩踏":1,"Écrasement":1,"硬撑":1,"Façade":1,"吵闹":2,"Brouhaha":2,"百万吨重踢":1,"Ultimawashi":1,"爆音波":2,"Bang Sonique":2,"电光":1,"Étincelle":1,"岩崩":1,"Éboulement":1,"力量宝石":2,"Rayon Gemme":2,"放电":2,"Coup d’Jus":2,"大地之力":2,"Telluriforce":2,"流星光束":2,"Laser Météore":2,"飞膝踢":1,"Pied Voltige":1,"下压踢":1,"Talon-Marteau":1,"污泥攻击":2,"Détritus":2,"毒击":1,"Direct Toxik":1,"污泥波":2,"Cradovague":2,"垃圾射击":1,"Détricanon":1,"打嗝":2,"Éructation":2,"重磅冲撞":1,"Tacle Lourd":1,"潜水":1,"Plongée":1,"喷水":2,"Giclédo":2,"浊雾":2,"Purédpois":2,"高速旋转":1,"Tour Rapide":1,"清除之烟":2,"Bain de Smog":2,"喷烟":2,"Ébullilave":2,"炼狱":2,"Feu d’Enfer":2,"喷火":2,"Éruption":2,"出奇一击":1,"Feinte":1,"突袭":1,"Coup Bas":1,"青草滑梯":1,"Gliss’Herbe":1,"嚣张":1,"Arrogance":1,"拍落":1,"Sabotage":1,"乱击":1,"Furie":1,"龙息":2,"Draco-Souffle":2,"太晶爆发":2,"Téra Explosion":2,"月亮之力":2,"Pouvoir Lunaire":2,"舌舔":1,"Léchouille":1,"毒尾":1,"Queue-Poison":1,"佯攻":1,"Ruse":1,"暗袭要害":1,"Tranche-Nuit":1,"掷泥":2,"Coud’Boue":2,"流沙地狱":1,"Tourbi-Sable":1,"重踏":1,"Piétisol":1,"神通力":2,"Extrasenseur":2,"地震":1,"Séisme":1,"自爆":1,"Destruction":1,"大爆炸":1,"Explosion":1,"溶解液":2,"Acide":2,"击落":1,"Anti-Air":1,"细雪":2,"Poudreuse":2,"冷冻干燥":2,"Lyophilisation":2,"金属爪":1,"Griffe Acier":1,"充电光束":2,"Rayon Chargé":2,"加农光炮":2,"Luminocanon":2,"铁头":1,"Tête de Fer":1,"臂锤":1,"Marto-Poing":1,"龙尾":1,"Draco-Queue":1,"龙爪":1,"Draco-Griffe":1,"神速":1,"Vitesse Extrême":1,"画龙点睛":1,"Draco-Ascension":1,"彗星拳":1,"Poing Météore":1,"珍藏":1,"Dernier Recours":1,"破灭之愿":2,"Vœu Destructeur":2,"辅助力量":2,"Force Ajoutée":2,"精神冲击":2,"Choc Psy":2,"精神突进":2,"Psycho-Boost":2,"增强拳":1,"Poing Boost":1,"乱抓":1,"Combo-Griffe":1,"妒火":2,"Feu Envieux":2,"火焰拳":1,"Poing Feu":1,"火之誓约":2,"Aire de Feu":2,"音速拳":1,"Mach Punch":1,"大愤慨":1,"Grand Courroux":1,"爬击":1,"Ravage Rampant":1,"猛扑":1,"Furie-Bond":1,"金属爆炸":1,"Fulmifer":1,"攻击指令":1,"Appel Attaque":1,"伏特替换":2,"Change Éclair":2,"愤怒门牙":1,"Croc Fatal":1,"必杀门牙":1,"Croc de Mort":1,"影子偷袭":1,"Ombre Portée":1,"祸不单行":2,"Châtiment":2,"暗影球":2,"Ball’Ombre":2,"潜灵奇袭":1,"Hantise":1,"灵骚":1,"Esprit Frappeur":1,"酸液炸弹":2,"Bombe Acide":2,"报复":1,"Vendetta":1,"泥巴炸弹":2,"Boue-Bombe":2,"真气弹":2,"Exploforce":2,"快速折返":1,"Eau Revoir":1,"树叶":1,"Feuillage":1,"冰冻拳":1,"Poing Glace":1,"木槌":1,"Martobois":1,"冰冻牙":1,"Crocs Givre":1,"神秘之力":2,"Force Mystique":2,"奇异之风":2,"Vent Mauvais":2,"暗影潜袭":1,"Revenant":1,"水流裂破":1,"Aqua-Brèche":1,"落英缤纷":1,"Tempête Florale":1,"种子闪光":2,"Fulmigraine":2,"地球上投":1,"Frappe Atlas":1,"回声":2,"Écho":2,"居合斩":1,"Coupe":1,"制裁光砾":2,"Jugement":2,"火焰弹":2,"Incendie":2,"搏命":2,"Tout ou Rien":2,"Ｖ热焰":1,"Coup Victoire":1,"藤鞭":1,"Fouet Lianes":1,"青草搅拌器":2,"Phytomixeur":2,"连环巴掌":1,"Torgnoles":1,"秘密之力":1,"Force Cachée":1,"泡沫":2,"Écume":2,"泥巴射击":2,"Tir de Boue":2,"轮唱":2,"Chant Canon":2,"浊流":2,"Ocroupi":2,"蹭蹭脸颊":1,"Frotte-Frimousse":1,"电网":2,"Toile Élek":2,"电击波":2,"Onde de Choc":2,"修长之角":1,"Estocorne":1,"圣剑":1,"Lame Sainte":1,"冰封世界":2,"Ère Glaciaire":2,"连斩":1,"Taillade":1,"磁铁炸弹":1,"Bombe Aimant":1,"三重攻击":2,"Triplattaque":2,"高科技光炮":2,"Techno-Buster":2,"暗影爪":1,"Griffe Ombre":1,"镜光射击":2,"Miroi-Tir":2,"木角":1,"Encornebois":1,"超级角击":1,"Mégacorne":1,"终极冲击":1,"Giga Impact":1,"旋风刀":2,"Coupe-Vent":2,"归天之翼":2,"Mort’Ailes":2,"钻石风暴":1,"Orage Adamantin":1,"地狱突刺":1,"Exécu-Son":1};
+const MQFlavor=(()=>{const t={CONFIG:{TASTES:{"MAX":25,"CAP":0.2,"LIN":0.4,"LIKE0":0.1,"DIS0":0.2,"RAISED":2,"FLAVORS":{"atk":"spicy","def":"sour","spa":"dry","spd":"bitter","spe":"sweet"}}}};(()=>{const a=t.CONFIG.TASTES,i=["atk","def","spa","spd","spe"],o=a.FLAVORS,F=Object.fromEntries(i.map(fe=>[fe,"taste-"+o[fe]])),B={atk:{def:"Solo",spa:"Rigide",spd:"Mauvais",spe:"Brave"},def:{atk:"Assuré",spa:"Malin",spd:"Lâche",spe:"Relax"},spa:{atk:"Modeste",def:"Doux",spd:"Foufou",spe:"Discret"},spd:{atk:"Calme",def:"Gentil",spa:"Prudent",spe:"Malpoli"},spe:{atk:"Timide",def:"Pressé",spa:"Jovial",spd:"Naïf"}};function lt(fe){const G=Math.min(Math.max(+fe||0,0),a.MAX)/a.MAX;return a.CAP*((1-a.LIN)*(1-(1-G)**2)+a.LIN*G)}function H(fe){let G=0,l=a.MAX;for(let rt=0;rt<50;rt++){const Ee=(G+l)/2;lt(Ee)<fe?G=Ee:l=Ee}return(G+l)/2}const z=()=>H(a.LIKE0),_e=fe=>i.filter(G=>fe?.up?.[G]>0).sort((G,l)=>fe.up[l]-fe.up[G]),Ce=fe=>Math.max(0,...i.map(G=>fe?.up?.[G]||0));function $(fe,G){return!fe||!(G in o)?1:1+lt(fe.up?.[G]||0)-(G===fe.h?a.DIS0:0)}function dt(fe){if(!fe?.h)return null;const G=_e(fe),l=G[0];return l?{key:l+fe.h,name:B[l][fe.h],up:l,dn:fe.h,ups:G}:{key:"none",name:null,up:null,dn:fe.h,ups:[]}}function h(fe,G){if(!fe?.h)return{no:"none"};if(!(G in o))return{no:"bad"};if(G===fe.h)return{no:"hate"};let l={...fe.up},rt={...fe.sw},Ee=null;const Se=_e(fe);!(l[G]>0)&&Se.length>=a.RAISED&&(Ee=Se[Se.length-1],l[Ee]=0,delete rt[Ee]);const $e=i.filter(ht=>ht!==G&&l[ht]>0).sort((ht,ee)=>l[ee]-l[ht])[0];if($e){const ht=rt[$e]||{e0:lt(l[$e]),n:Math.max(1,Math.ceil(l[$e]-1e-9)),i:0},ee=ht.i+1;ee>=ht.n?(l[$e]=0,delete rt[$e]):(rt[$e]={...ht,i:ee},l[$e]=H(ht.e0*(1-ee/ht.n)**2));const tt=a.CAP-i.filter(Ge=>Ge!==G).reduce((Ge,ge)=>Ge+lt(l[ge]||0),0);l[G]=Math.min(a.MAX,(l[G]||0)+1,H(Math.max(0,tt)))}else{if((l[G]||0)>=a.MAX-1e-9)return{no:"max"};l[G]=Math.min(a.MAX,(l[G]||0)+1)}delete rt[G];for(const ht of i)l[ht]>1e-9?l[ht]=Math.round(l[ht]*1e6)/1e6:delete l[ht];return{t:{h:fe.h,up:l,sw:rt,n:(fe.n||0)+1},reset:Ee}}function Rt(fe,G=Math.random){const l=i.filter($e=>$e!==fe?.h),rt=l[Math.floor(G()*l.length)],Ee=i.filter($e=>$e!==rt),Se=Ee[Math.floor(G()*Ee.length)];return{h:rt,up:{[Se]:Math.round(z()*1e6)/1e6},sw:{},n:0}}function zt(fe){if(!fe||typeof fe!="object"||!(fe.h in o))return!1;const G=fe.up||{},l=Object.keys(G);return l.some(rt=>!(rt in o)||rt===fe.h||!(G[rt]>0)||G[rt]>a.MAX+1e-6)?!1:l.length<=a.RAISED&&Number.isFinite(+(fe.n||0))}t.TASTES={ORDER:i,FLAVOR:o,ITEM:F,NATURE:B,eff:lt,finv:H,BASE:z,ups:_e,topLv:Ce,mult:$,natureOf:dt,feed:h,draw:Rt,valid:zt}})();return t.TASTES;})();
+const MQTasteLabels={atk:'辣 · 物攻',def:'酸 · 防御',spa:'涩 · 特攻',spd:'苦 · 特防',spe:'甜 · 速度'};
+function mqTastePlan(save,mon,moveName){
+  const trainer=save.trainer;
+  if(!mon?.uid||trainer?.since==null||trainer.id==null||trainer.id===''||trainer.since==='')return null;
+  const td=Number(mon.td??0);
+  if(!Number.isSafeInteger(td)||td<0||mon.taste?.h&&!MQFlavor.ORDER.includes(mon.taste.h))return null;
+  const current=mon.taste?.h?mon.taste:null;
+  const stats=mqOffense[mon.id];
+  const atk=stats?.[0],spa=stats?.[1];
+  // 减去非主攻项。双攻同值时按详情页正在显示的招式判别，无法确定则分列两种打法。
+  const cat=Object.hasOwn(mqTiedMove,moveName)?mqTiedMove[moveName]:0;
+  const like=!stats?null:atk>spa?'atk':spa>atk?'spa':cat===1?'atk':cat===2?'spa':null;
+  const hate=like==='atk'?'spa':like==='spa'?'atk':null;
+  const seed=trainer.since+':'+trainer.id+'|taste|'+mon.uid+':';
+  let prev=current,first=null,both=null;
+  const rows=[],hits={};
+  for(let i=0;i<100;i++){
+    let lane=0;
+    const taste=MQFlavor.draw(prev,()=>hash(seed+(td+i)+'|'+lane++));
+    const row={n:i+1,h:taste.h,l:MQFlavor.ups(taste)[0],taste};
+    if(i<10)rows.push(row);
+    if(!hits[row.h])hits[row.h]=row.n;
+    if(hate===row.h){
+      if(!first)first=row;
+      if(like===row.l&&!both)both=row;
+    }
+    prev=taste;
+    if(i>=9&&(both||!stats||!like&&hits.atk&&hits.spa))break;
+  }
+  const keep=!!hate&&current?.h===hate;
+  const start=keep?current:first?.taste;
+  let feed=null;
+  if(like&&start&&MQFlavor.valid(start)){
+    let t=start;
+    // 顺序喂同一颜色，保留当前已有的正向进度及转喂衰减。
+    for(let n=0;n<=60;n++){
+      if(MQFlavor.mult(t,like)>=1.20-1e-10){feed=n;break;}
+      const next=MQFlavor.feed(t,like);if(!next.t)break;t=next.t;
+    }
+  }
+  return {rows,atk,spa,like,hate,keep,feed,first:first?.n,both:both?.n,hits,current};
+}
+function mqTasteIndividual(s,card,chosen){
+  const art=card.querySelector('.dc-hero img.art');
+  const url=art?.getAttribute('src')||art?.currentSrc||'';
+  const id=Number(url.match(/(?:^|\/)(\d+)\.(?:gif|webp|png|avif)(?:[?#]|$)/i)?.[1]);
+  const shiny=!!card.querySelector('.dc-head h2 .shiny-mk')||/\/shiny\//.test(url);
+  const level=Number(card.querySelector('.lvl')?.textContent?.match(/\d+/)?.[0]);
+  const pinned=card.dataset.uid||card.closest('.mon-modal')?.dataset.uid;
+  const candidates=list(s.mons).filter(m=>m?.uid&&!m.lent&&(!id||+m.id===id)&&!!m.shiny===shiny&&(!level||+m.level===level));
+  if(pinned)return candidates.find(m=>String(m.uid)===pinned);
+  if(!id)return null;
+  if(candidates.length===1)return candidates[0];
+  return candidates.find(m=>String(m.uid)===chosen);
+}
+function mqTasteCard(root,el,m,plan){
+  const node=(tag,cls,text)=>{const x=el(tag,text);x.className=cls;return x;};
+  const box=node('div','box');
+  const css=el('style',`
+    :host{all:initial;position:fixed;pointer-events:none;z-index:2147483647;display:block}
+    *{box-sizing:border-box}
+    .box{font:13px/1.38 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;text-align:left;font-variant-numeric:tabular-nums;letter-spacing:0;color:#edf4ff;background:#172033;border:1px solid #405270;border-radius:14px;padding:12px 14px;box-shadow:0 8px 30px #060d1f55}
+    .title,.stats{display:flex;align-items:baseline;justify-content:space-between;gap:5px}
+    .title b{font-size:15px;overflow-wrap:anywhere}
+    .title span{white-space:nowrap;color:#b9cbdf;font-size:11px}
+    .stats,.note{font-size:11.5px;color:#b2c4dc;margin-top:4px}
+    .advice{margin:8px 0 6px;padding:7px 9px;background:#27354e;border-radius:8px;line-height:1.5}
+    .advice b{display:block;color:#ffdb88;font-size:13px}
+    .after{color:#d7e7fa;font-size:12px}
+    .line{display:grid;grid-template-columns:14% 44% 42%;align-items:center;min-height:clamp(19px,3.5vh,26px);border-top:1px solid #ffffff12;padding:0 4px}
+    .line span:first-child{color:#a7bad6}
+    .line span:nth-child(2){color:#ffb9c3}
+    .line span:last-child{color:#86dfca}
+    .line.hit{background:#ffce5b1c;border-radius:4px}
+    .line.hit span:nth-child(2),.line.hit span:first-child,.line.pair span:last-child{color:#ffda7d;font-weight:700}
+    .line.head{font-size:11.5px;border:0}
+    .line.head span{color:#bccde7}
+    .note{border-top:1px solid #ffffff1f;padding-top:5px}
+    @media(max-height:480px){.box{padding:7px 10px;font-size:12px}.advice{margin:3px 0;padding:4px 7px}.line{min-height:18px}.note{padding-top:2px}.stats{margin:1px 0}}
+  `);
+  root.replaceChildren(css,box);
+  if(!plan){box.append(el('b',m?'口味预测数据不完整':'无法确认个体，请从队伍或电脑点开这只宝可梦。'));return;}
+  const {rows,atk,spa,like,hate,keep,feed,first,both,hits,current}=plan;
+  const title=node('div','title');title.append(el('b',ugName(m)),el('span','彩虹方块 · 未来 10 次'));box.append(title);
+  if(atk!=null)box.append(node('div','stats','种族值　物攻 '+atk+'　特攻 '+spa+(atk===spa&&like?'　按当前招式推荐':'')));
+  const advice=node('div','advice');
+  if(hate){
+    const label=MQTasteLabels[hate];
+    const stop=keep?'当前已符合，保留':first?'第 '+first+' 次可停':'前 100 次未中';
+    advice.append(el('b','建议嫌弃 '+label+' · '+stop));
+    const color=like==='atk'?'红色':'蓝色',stat=like==='atk'?'物攻':'特攻';
+    const follow=feed===0?stat+'已达 +20%':feed!=null?(keep?'继续喂':'命中后喂')+color+'方块 ×'+feed+' → '+stat+' +20%':'建议培养 '+MQTasteLabels[like];
+    advice.append(node('div','after',follow));
+    if(!keep&&first)advice.append(node('div','after',both?'嫌弃和喜欢同时命中 · 第 '+both+' 次':'前 100 次未同时命中两项'));
+  }else if(atk!=null){
+    advice.append(el('b','双攻相同 · 按主攻招式选择'));
+    for(const k of ['spa','atk'])advice.append(node('div','after',(k==='spa'?'物攻流嫌涩':'特攻流嫌辣')+' · '+(current?.h===k?'当前可保留':hits[k]?'第 '+hits[k]+' 次可停':'前 100 次未中')));
+  }else advice.append(el('b','暂无该形态的种族值，仅显示预测'));
+  box.append(advice);
+  function line(kind,a,b,c){const row=node('div','line '+kind);for(const v of [a,b,c])row.append(el('span',v));box.append(row);}
+  line('head','次序','嫌弃 −20%','喜欢 +10%');
+  for(const r of rows){
+    const hit=r.h===hate,match=hit&&r.l===like;
+    line(match?'hit pair':hit?'hit':'',r.n,MQTasteLabels[r.h]+(hit?' ✓':''),MQTasteLabels[r.l]+(match?' ✓':''));
+  }
+  box.append(node('div','note',(current?'从下次重抽算起':'含首次揭晓')+' · 按连续使用预测，不消耗方块'));
+}
+function mqTasteHover(el,load){
+  const tileSelector='.mon-modal .mon-card button.gt-tile[data-gt="open"]',handlers=[];
+  let chosen=null,anchor=null,host=null,root=null,observer=null,watchTip=null,frame=0,touchTimer=0,press=null;
+  const bind=(target,event,fn)=>{target.addEventListener(event,fn,true);handlers.push(()=>target.removeEventListener(event,fn,true));};
+  function visible(x){
+    if(!x||!x.isConnected||x.hidden||x.closest('[hidden]'))return false;
+    const style=getComputedStyle(x);
+    if(style.display==='none'||style.visibility==='hidden'||style.opacity==='0')return false;
+    const b=x.getBoundingClientRect();
+    return b.width>0&&b.height>0&&b.bottom>0&&b.right>0&&b.top<innerHeight&&b.left<innerWidth;
+  }
+  function close(){
+    if(frame)cancelAnimationFrame(frame);frame=0;
+    clearTimeout(touchTimer);touchTimer=0;press=null;anchor=null;
+    observer?.disconnect();observer=null;watchTip?.disconnect();watchTip=null;
+    if(host?.isConnected)host.remove();
+  }
+  function place(){
+    const b=anchor.getBoundingClientRect(),vv=window.visualViewport;
+    const x=vv?.offsetLeft||0,y=vv?.offsetTop||0,w=vv?.width||innerWidth,h=vv?.height||innerHeight;
+    const width=Math.min(334,Math.max(200,w-16));
+    host.style.width=width+'px';host.style.transform='none';
+    const height=host.offsetHeight||1;
+    let scale=Math.min(1,(h-12)/height,(w-12)/width),fitsRight=b.right+width*scale+14<=x+w,fitsLeft=b.left-width*scale-14>=x;
+    const above=b.top-y-12,below=y+h-b.bottom-12;
+    if(!fitsRight&&!fitsLeft&&Math.max(above,below)>height*.75)scale=Math.min(scale,Math.max(above,below)/height);
+    const a=width*scale,c=height*scale;
+    const left=fitsRight?b.right+8:fitsLeft?b.left-a-8:b.right-a;
+    const top=fitsRight||fitsLeft?b.top-8:below>=above?b.bottom+6:b.top-c-6;
+    host.style.left=Math.round(Math.max(x+6,Math.min(x+w-a-6,left)))+'px';
+    host.style.top=Math.round(Math.max(y+6,Math.min(y+h-c-6,top)))+'px';
+    host.style.transform='scale('+scale+')';
+  }
+  function display(){
+    frame=0;
+    if(!visible(anchor))return close();
+    // 对方插件在捕获阶段同步生成 #pcc-taste63，并在之后复用 hidden。优先让其展示。
+    if(visible(document.getElementById('pcc-taste63')))return close();
+    const card=anchor.closest('.mon-card');
+    if(!card)return close();
+    let m=null,plan=null;
+    try{
+      const s=load();m=mqTasteIndividual(s,card,chosen);
+      if(m)plan=mqTastePlan(s,m,card.querySelector('.dc-move b')?.textContent?.trim()||'');
+    }catch{}
+    if(!host){
+      host=el('div');host.id='mq-taste-forecast';host.setAttribute('role','tooltip');
+      host.style.cssText='position:fixed;display:block;z-index:2147483647;pointer-events:none;transform-origin:top left;left:0;top:0;';
+      root=host.attachShadow({mode:'open'});
+    }
+    mqTasteCard(root,el,m,plan);document.body.append(host);place();
+    if(typeof MutationObserver==='undefined')return;
+    let other=null;
+    const monitor=()=>{
+      if(!anchor)return;
+      if(!anchor.isConnected||anchor.closest('[hidden]')||anchor.dataset.gt!=='open')return close();
+      const next=document.getElementById('pcc-taste63');
+      if(next!==other){
+        watchTip?.disconnect();other=next;
+        if(other){watchTip=new MutationObserver(monitor);watchTip.observe(other,{attributes:true,attributeFilter:['hidden','style','class']});}
+      }
+      if(other&&visible(other))close();
+    };
+    observer=new MutationObserver(monitor);
+    observer.observe(document.body,{childList:true,subtree:true});
+    observer.observe(anchor,{attributes:true,attributeFilter:['hidden','data-gt']});
+    monitor();
+  }
+  function open(tile){
+    if(!tile||tile===anchor)return;
+    close();anchor=tile;
+    frame=requestAnimationFrame(display);
+  }
+  const tile=t=>t?.closest?.(tileSelector);
+  function select(e){
+    const node=e.target?.closest?.('[data-uid],[data-team-uid]');
+    if(node)chosen=node.dataset.uid||node.dataset.teamUid||null;
+    else if(!e.target?.closest?.('.mon-modal')||e.target?.closest?.('.dc-nav,.dc-x'))chosen=null;
+  }
+  bind(document,'pointerdown',e=>{
+    select(e);close();
+    const t=tile(e.target);
+    if(t&&e.pointerType==='touch'){
+      press=t;
+      touchTimer=setTimeout(()=>{if(press===t)open(t);},380);
+    }
+  });
+  bind(document,'pointerup',()=>{clearTimeout(touchTimer);touchTimer=0;press=null;});
+  bind(document,'pointercancel',close);
+  bind(document,'click',e=>{select(e);close();});
+  bind(document,'mouseover',e=>{const t=tile(e.target);if(t&&!t.contains(e.relatedTarget))open(t);});
+  bind(document,'mouseout',e=>{if(anchor&&anchor.contains(e.target)&&!anchor.contains(e.relatedTarget))close();});
+  bind(document,'focusin',e=>{const t=tile(e.target);if(t&&!press&&t.matches(':focus-visible'))open(t);});
+  bind(document,'focusout',e=>{if(anchor?.contains(e.target))close();});
+  bind(document,'keydown',e=>{if(['Escape','ArrowLeft','ArrowRight'].includes(e.key)){chosen=null;close();}});
+  bind(window,'scroll',close);bind(window,'resize',close);bind(window,'blur',close);
+  bind(window,'pagehide',close);
+  return ()=>{close();for(const off of handlers)off();};
+}
+
+const MQ_VERSION='3.23.0';
 function mqUpdateButton(panel,header,el){
   const row=el('div',null,'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 10px;background:#fff;border-bottom:1px solid #dce5ed;flex:none;');
   row.className='mq-update-bar';
@@ -4936,7 +5147,7 @@ function show(){
     const mobile=()=>window.matchMedia("(max-width: 700px), (pointer: coarse)").matches;
     const expandedCSS='position:fixed;right:12px;top:12px;z-index:2147483647;width:min(450px,calc(100vw - 24px));max-height:90vh;max-height:90dvh;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;background:#f6f8fc;color:#172d43;border:1px solid #c7d4e0;border-radius:16px;box-shadow:0 12px 42px #0b20332e;font:13px/1.48 system-ui,-apple-system,"PingFang SC",sans-serif;text-align:left;letter-spacing:normal;color-scheme:light;';
     const panel=el('section',null,expandedCSS);
-    panel.id=ID;panel.dataset.megaVersion='3.22.8';
+    panel.id=ID;panel.dataset.megaVersion='3.23.0';
     const style=el('style');
     style.textContent=`
     #${ID} *{box-sizing:border-box;min-width:0;line-height:1.48;letter-spacing:normal;text-transform:none}
@@ -5294,7 +5505,7 @@ function show(){
     if(!result.collected.length){const tr=el('tr'),td=el('td','暂无已集齐的 Mega 石','padding:8px;color:#64748b;');td.colSpan=3;tr.append(td);collectedBody.append(tr);}
     }
     drawMega();table.append(tbody);scroll.append(table);megaPane.append(scroll,collectedDetails);
-    const foot=()=>`v3.22.8 · ${result.versionKnown?'自动刷新':'版本未核对，仅供参考'}`;
+    const foot=()=>`v3.23.0 · ${result.versionKnown?'自动刷新':'版本未核对，仅供参考'}`;
     const footer=el('div',foot(),'padding:7px 12px;border-top:1px solid #ddd;color:#525b65;font-size:11px;');megaPane.append(footer);
     const tab=el('button',`Mega 石 ${result.owned}/${result.total}`,'display:none;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;box-sizing:border-box;writing-mode:vertical-rl;padding:12px 8px;border:1px solid #b8c0ca;border-right:0;border-radius:9px 0 0 9px;background:#fff;color:#20252b;box-shadow:0 2px 12px #0003;font:600 13px/1.4 system-ui,sans-serif;');
     tab.type='button';tab.title='点击展开 · 上下拖动';tab.setAttribute('aria-label','展开 Mega 石查询，可上下拖动');tab.setAttribute('aria-expanded','true');
@@ -5392,7 +5603,11 @@ function show(){
     window.addEventListener('resize',onResize);
     window.visualViewport?.addEventListener('resize',onResize);
     window.visualViewport?.addEventListener('scroll',onResize);
-    function stop(){stopped=true;clearTimeout(farmMessageTimer);underUI.stop();offlineUI.stop();clearTimeout(timer);document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('resize',onResize);window.visualViewport?.removeEventListener('resize',onResize);window.visualViewport?.removeEventListener('scroll',onResize);style.remove();}
+    const stopTaste=mqTasteHover(el,()=>{
+      const latest=localStorage.getItem('gachamon-save-v1');
+      return latest===raw?save:readSave(latest);
+    });
+    function stop(){stopped=true;stopTaste();clearTimeout(farmMessageTimer);underUI.stop();offlineUI.stop();clearTimeout(timer);document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('resize',onResize);window.visualViewport?.removeEventListener('resize',onResize);window.visualViewport?.removeEventListener('scroll',onResize);style.remove();}
     panel.megaStop=stop;document.addEventListener('visibilitychange',onVisibility);
     updateTab();if(!startCollapsed)refresh(true);schedule();
     return result;
@@ -5405,7 +5620,7 @@ function mqInit(){if(typeof navigator!=='undefined')mqRegisterGame();return boot
 // Wait for initial save availability; automatic read-only UI refresh after boot.
 let attempts=0;
 function boot(){
-  if(document.getElementById?.(ID)?.dataset?.megaVersion==='3.22.8')return;
+  if(document.getElementById?.(ID)?.dataset?.megaVersion==='3.23.0')return;
   if(!document.body || !localStorage.getItem('gachamon-save-v1')){
     if(++attempts<40) setTimeout(boot,500);
     else console.warn('Mega 石：未找到存档，请进入游戏后刷新页面。');
