@@ -1,0 +1,340 @@
+"""Offline regression suite. Run python -B -m unittest discover -s tests -v."""
+import hashlib
+import json
+import os
+import shutil
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = (ROOT / "mega_query.user.js").read_text()
+HARNESS = Path(__file__).with_name("harness.js").read_text()
+APP = os.getenv("POKECATCH_SOURCE")
+EXPORT = """window.mqTest={BUILD,run:runUGJob,compileUGWorker,shinyInfo,captureText,query,readSave,
+  wildNaturalRate,farmBlock,ugNumbers,ugTrack,ugTotals,ugMilestones,ugPoolKey,ugDay};"""
+URL = "https://pokecatch-online.app/"
+
+
+class MegaQuery(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.runtime = sync_playwright().start()
+        cls.browser = cls.runtime.chromium.launch(executable_path=shutil.which("chromium"))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.runtime.stop()
+
+    def setUp(self):
+        self.page = self.browser.new_page()
+        self.page.set_default_timeout(6000)
+        self.errors = []
+        self.page.on("pageerror", lambda e: self.errors.append(str(e)))
+        self.page.route("**/*", lambda route: route.fulfill(
+            content_type="text/html", body='<body><main id="screen-map" class="active"></main></body>'))
+        self.page.clock.set_fixed_time(datetime(2026, 12, 28, 10, tzinfo=timezone.utc))
+        self.page.goto(URL)
+        self.js = self.page.evaluate
+
+    def tearDown(self):
+        self.page.close()
+        self.assertFalse(self.errors)
+
+    def load(self, save=None):
+        if save is not None:
+            self.js("s=>localStorage.setItem('gachamon-save-v1', JSON.stringify(s))", save)
+        self.page.add_script_tag(content=SCRIPT.replace("if(mqStandalone)return mqAwayWindow();",
+                                                       EXPORT + "if(mqStandalone)return mqAwayWindow();"))
+        self.page.add_script_tag(content=HARNESS)
+
+    def open_panel(self):
+        panel = self.page.locator("[data-mega-version]")
+        panel.locator(":scope > :last-child").click()
+        return panel
+
+    def open_under(self):
+        panel = self.open_panel()
+        panel.get_by_text("地下通道", exact=True).click()
+        return panel
+
+    def test_dex_and_berry(self):
+        self.load()
+        result = self.js("""async()=>{
+          const s=await fixture();
+          s.dex=Object.fromEntries(Array.from({length:100},(_,i)=>[i===49?20101:i+152,{caught:1}]));
+          const prefs={region:'johto',berry:'off',target:''};
+          const sh=mq.shinyInfo(s,prefs);
+          const game=await runJob('probe',s,{},`
+            load(save,now);const rate=G.shinyRate('johto');
+            let n=save.wildN;while(n<40000&&G.fixedRoll('wild',n,0)>=rate)n++;
+            return [rate,n-save.wildN+1];
+          `);
+          const dex=Object.fromEntries(Array.from({length:72},(_,i)=>[i+650,1]));
+          delete dex[710];dex[71001]=1;
+          const alt=mq.wildNaturalRate(dex,'kalos');
+          delete dex[719];dex[77191]=1;
+          const mega=mq.wildNaturalRate(dex,'kalos');
+          s.trainer.id=31;s.wildN=1579;s.buffs.capture={key:'razz-berry',until:now+1000};
+          const hit=mq.shinyInfo(s,{...prefs,region:'kanto',target:'1'},now);
+          return [[sh.natural,sh.next],game,alt,mega,hit.razz,mq.captureText(hit.points[0],hit.target)];
+        }""")
+        self.assertEqual(result, [[1/1024, 67], [1/1024, 67], 1/1024, 1/2048, True, "普通果可抓"])
+
+    def test_shiny_restart_guard_and_raid_counter(self):
+        self.load()
+        result = self.js("""async()=>{
+          const s=await fixture(),a=s.adv;
+          a.chapter=31;a.node=1;a.pending=null;
+          a.nodes=['Route 101','Routes 102-103'].map(name=>({type:'wild',ch:31,name}));
+          const r={keys:['sceptilite'],method:'wild',active:true,name:'Route 101',ch:31};
+          const reasons=[{}, {enemy:{shiny:true}}, {enemies:[{}, {shiny:true}]}].map(fields=>{
+            a.battle={kind:'wild',...fields};return mq.farmBlock(s,{},r,now);
+          });
+          a.zone={mch:'slowbronite'};s.mega.r={slowbronite:7};
+          const q=mq.query(s,[mq.BUILD]);
+          return [reasons,q.raid,q.versionKnown];
+        }""")
+        self.assertEqual(result[0][0], "")
+        self.assertTrue(all("闪光" in x for x in result[0][1:]))
+        self.assertIn("累计挑战 7 次", result[1])
+        self.assertIn("按连胜", result[1])
+        self.assertTrue(result[2])
+
+    def test_dispatch_log_and_milestones(self):
+        self.load()
+        result = self.js("""async()=>{
+          const s=await fixture(),u=s.under;
+          for(let i=1;i<=9;i++){
+            const t=trip(i);if(i===6)t.team.reverse();
+            u.sent=i;u.slots=[t];mq.ugTrack(structuredClone(s));
+          }
+          const rows=mq.ugTrack(structuredClone(s));
+          return [rows.length,rows[5].team,mq.ugTotals(rows).geodes[3],
+            mq.ugNumbers(rows.filter(r=>r.number!==6),9),
+            mq.ugMilestones({},210),mq.ugMilestones({100:1},210),mq.ugMilestones({},200,205)];
+        }""")
+        self.assertEqual(result[:4], [9, ["c6", "b6", "a6"], 9, [1,2,3,4,5,7,8,9]])
+        self.assertIn("×2", result[4])
+        self.assertIn("×1", result[5])
+        self.assertEqual(result[6], "")
+
+    def test_engine_and_guide(self):
+        self.load()
+        result = self.js("""async()=>{
+          const s=await fixture();
+          const p=await runJob('plan',s,{goal:'reward',depth:'mobile'});
+          const tiers=await runJob('probe',s,{},`
+            load(save,now);const [a,b]=G.S.mons;a.level=99;b.rank=3;
+            return [priorityTier(a),priorityTier(b),typeof UG.mqPools,typeof ns.MegaChapters.bothFound];
+          `);
+          return [p.guide.tried,p.verification,p.slots.map(r=>r.floors),tiers];
+        }""")
+        self.assertGreater(result[0], 0)
+        self.assertTrue(result[1]["path"])
+        self.assertEqual(result[1]["checked"], 2)
+        self.assertEqual(result[2], [249, 292])
+        self.assertLess(result[3][0], result[3][1])
+        self.assertEqual(result[3][2:], ["function", "function"])
+
+    @unittest.skipUnless(APP, "Optional comparison requires POKECATCH_SOURCE")
+    def test_uploaded_engine_matches_embedded(self):
+        bundle = json.loads(Path(APP).read_text())
+        src = next(f["source"] for f in bundle["files"] if f["url"].endswith("/app.a01ad7ce1a.js"))
+        self.assertEqual(hashlib.sha256(src.encode()).hexdigest(),
+                         "a01ad7ce1a7f443b350689f72798802ebdee72b76c618d8e12c45731b1923ee4")
+        self.load()
+        results = self.js("""async src=>{
+          const s=await fixture(),out=[];
+          for(const version of [src,null]){
+            const p=await runJob('plan',s,{goal:'reward',depth:'mobile'},'',version);
+            const r=await runJob('inspect',s,{},'',version);
+            out.push([p.guide.tried,p.verification,p.slots.map(x=>[x.theme,x.floors,x.loot]),
+              r.radar.runs.map(run=>[run.n,Array.from(run.rows[0].drops)])]);
+          }
+          return out;
+        }""", src)
+        self.assertGreater(results[0][0], 0)
+        self.assertEqual(len(results[0][3]), 12)
+        self.assertEqual(*results)
+
+    def test_offline(self):
+        self.load()
+        result = self.js("""async()=>{
+          const s=await fixture();putSave(s);
+          return new Promise((resolve,reject)=>mq.run('offline',s,{minutes:15,mode:'full'},d=>{
+            if(d.kind==='error')reject(Error(d.message));
+            if(d.kind==='result')resolve([d.value.steps,d.value.span,d.value.at,
+              localStorage.getItem(saveKey)===JSON.stringify(s)]);
+          }));
+        }""")
+        self.assertGreater(result[0], 0)
+        self.assertEqual(result[1:], [900000,900000,True])
+
+    def test_delayed_save(self):
+        self.page.clock.install()
+        self.page.add_script_tag(content=SCRIPT)
+        self.page.clock.run_for(21000)
+        self.js("localStorage.setItem('gachamon-save-v1',JSON.stringify({mons:[]}))")
+        self.page.clock.run_for(10000)
+        panel = self.page.locator("[data-mega-version]")
+        self.assertEqual(panel.count(), 1)
+        self.assertEqual(panel.get_attribute("data-mega-version"), "3.25.3")
+        self.assertTrue(SCRIPT.startswith((ROOT / "mega_query.meta.js").read_text()))
+
+    def test_quota_and_partial_completion(self):
+        self.load()
+        self.js("""async()=>{
+          const s=await fixture();s.under.sent=6;putSave(s);
+        }""")
+        panel = self.open_under()
+        panel.get_by_label("自定义主题次数", exact=False).check()
+        crystal = panel.get_by_label("水晶 剩余次数")
+        industrial = panel.get_by_label("工业 剩余次数")
+        crystal.select_option("2")
+        industrial.select_option("2")
+        expect(panel.get_by_label("低收益换洞", exact=False)).to_be_disabled()
+        self.js("""()=>{
+          const s=mq.readSave();s.under.sent++;s.under.n++;s.under.slots=[trip(7)];
+          putSave(s);
+        }""")
+        expect(crystal).to_have_value("1")
+        expect(industrial).to_have_value("2")
+        self.page.reload()
+        self.load()
+        self.js("""()=>{
+          const s=mq.readSave(),day=mq.ugDay(),build=mq.BUILD;
+          localStorage.setItem('mq:daily-plan:v3|2|1700000000000',JSON.stringify({
+            day,rules:build,build,anchor:{},settings:{goal:'reward',depth:'fast'},
+            result:{day,slots:[],goal:'reward',quota:{crystal:0},mode:'local'}
+          }));
+        }""")
+        panel = self.open_under()
+        expect(panel).to_contain_text("本方案已派完 · 今日还剩 3 次")
+        self.assertNotIn("今日已派完", panel.inner_text())
+
+    def test_reward_pool_and_locked_plan(self):
+        self.load()
+        self.js("async()=>putSave(await fixture())")
+        panel = self.open_under()
+        panel.get_by_label("计算量").select_option("fast")
+        panel.get_by_text("全天排队", exact=True).click()
+        expect(panel).to_contain_text("方案已锁定", timeout=60000)
+        expect(panel).to_contain_text("额外传说晶洞 ×2")
+        panel.locator("[data-mq-forecast-toggle]").click()
+        panel.get_by_text("开始预测", exact=True).click()
+        expect(panel.locator(".mq-trip")).to_have_count(12, timeout=15000)
+        self.js("()=>{const s=mq.readSave();s.wb={live:1};putSave(s)}")
+        expect(panel).to_contain_text("奖励池已变化")
+        expect(panel).to_contain_text("以下是旧结果")
+        self.assertTrue(self.js("""()=>{
+          const old=JSON.parse(localStorage.getItem('mq:daily-plan:v3|2|1700000000000'));
+          return old.result.slots.length===2 && old.anchor.pool!==mq.ugPoolKey(mq.readSave());
+        }"""))
+
+    def test_tomorrow_cache_and_switch(self):
+        self.load()
+        self.js("async()=>putSave(await fixture())")
+        panel = self.open_under()
+        panel.get_by_label("计算量").select_option("fast")
+        panel.get_by_text("明日预演", exact=True).click()
+        panel.get_by_text("预演 10 队", exact=True).click()
+        expect(panel).to_contain_text("明日预计收益", timeout=60000)
+        panel.get_by_text("今日排队", exact=True).click()
+        expect(panel).not_to_contain_text("明日预计收益")
+        panel.get_by_text("明日预演", exact=True).click()
+        expect(panel).to_contain_text("明日预计收益")
+        expect(panel).not_to_contain_text("旧结果")
+        self.js("""()=>{
+          const s=mq.readSave();s.under.n++;s.under.sent++;
+          const t=trip(9);t.end=now+86400000;s.under.slots=[t];putSave(s);
+        }""")
+        expect(panel).to_contain_text("以下为旧结果")
+        self.assertNotIn("一键填充", panel.inner_text())
+        self.assertNotIn("回收第", panel.inner_text())
+
+    def test_tomorrow_full_day_with_carry(self):
+        self.load()
+        result = self.js("""async()=>{
+          const s=await fixture(),u=s.under;
+          s.mons=[...s.mons,...Array.from({length:24},(_,i)=>({
+            uid:'x'+i,id:i+1,shiny:false,rank:3,level:100,xp:0,reg:'sinnoh'
+          }))];
+          u.sent=10;u.n=20;
+          const t=trip(10);t.end=now+15*3600000;t.mons=t.team.map((uid,i)=>({...s.mons[i],uid}));
+          u.slots=[t];u.next[0]='industrial';
+          const p=await runJob('tomorrow',s,{depth:'mobile',goal:'reward',ahead:0});
+          const ids=p.slots.flatMap(r=>r.team.map(m=>m.uid));
+          return [p.slots.length,p.verification.checked,p.tomorrow.carry,p.n,
+            new Set(ids).size,p.slots.every(r=>r.bay!==0||r.at>=t.end),
+            t.team.some(uid=>ids.includes(uid))];
+        }""")
+        self.assertEqual(result, [10,10,1,20,30,True,False])
+
+    def test_shiny_in_second_enemy_disables_refresh(self):
+        self.load()
+        self.js("""async()=>{
+          const s=await fixture(),a=s.adv;
+          a.chapter=31;a.node=1;a.pending=null;
+          a.nodes=['Route 101','Routes 102-103'].map(name=>({type:'wild',ch:31,name}));
+          a.battle={kind:'wild',enemies:[{}, {shiny:true}]};putSave(s);
+        }""")
+        panel = self.open_panel()
+        restart = panel.locator('.mq-restart[title*="101号道路"]')
+        expect(restart).to_be_disabled()
+        self.assertIn("遇到闪光", restart.get_attribute("title"))
+
+    def test_offline_completed_mega_raid(self):
+        self.load()
+        result = self.js("""async()=>{
+          const s=await fixture();
+          const both=await runJob('probe',s,{},`
+            load(save,now);const M=ns.MegaChapters;
+            for(let step=0;step<72;step++){
+              snapshotTime=now+step*3600000;
+              const raid=M.RAIDS.find(r=>!r.shiny&&M.active(r.key));
+              if(!raid)continue;
+              const key=raid.key;
+              G.S.mega.g[key]=[1,0];G.S.mega.s[key]=[0,1];
+              if(!A.startZone(M.zoneId(key)))throw Error('Raid unavailable');
+              G.S.adv.zone.tries=2;G.S.lastTick=snapshotTime;
+              return G.S;
+            }
+            throw Error('No chapter raid');
+          `);
+          const r=await runJob('offline',both,{minutes:15,mode:'full'});
+          return [r.zoneGem,r.zoneFull,r.events.filter(e=>e.gem).length];
+        }""")
+        self.assertEqual(result, [True,True,0])
+
+    def test_borrowed_mon_and_loot(self):
+        self.load()
+        result = self.js("""async()=>{
+          const s=await fixture();
+          const f={status:'accepted',uid:'f1',name:'Friend',pts:80,lend:[{id:6,level:100,rank:5,u:'u',shiny:true}]};
+          const opts={theme:'crystal',bay:0,from:1,team:['m0','m1','f:f1:u']};
+          const high=await runJob('custom',s,{...opts,friends:[f]});
+          const low=await runJob('custom',s,{...opts,friends:[{...f,pts:0}]});
+          return [high.team[2].fb,high.loot.geodes,low.loot.geodes,high.loot.candy,low.loot.candy];
+        }""")
+        self.assertEqual(result[0], 0.15)
+        self.assertEqual(result[1], result[2])
+        self.assertGreater(result[4], 0)
+        self.assertAlmostEqual(result[3], result[4]*1.15)
+
+    def test_world_boss_changes_drops(self):
+        self.load()
+        result = self.js("""async()=>{
+          const s={trainer:{id:1,since:1},mons:[],adv:{badges:['Forêt','Maître Sinnoh','Maître Kalos']},under:{n:0}};
+          const out=[];
+          for(const live of [0,1]){
+            const r=await runJob('inspect',{...s,wb:{live}});
+            const d=r.radar.runs[0].rows[0].drops;
+            out.push([d.reduce((a,x,i)=>a+(i%8===7?x:0),0),d.reduce((a,x,i)=>a+(i%8<5?x:0),0)]);
+          }
+          return out;
+        }""")
+        self.assertEqual(result, [[0,70],[7,72]])
