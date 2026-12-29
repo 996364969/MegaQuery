@@ -1471,6 +1471,12 @@ if(!port)for(const key of ['fetch','XMLHttpRequest','WebSocket','EventSource','i
     const env=makeEnv(globalThis,'fr'),slot={ns:null};
     if(world?.first>0)env.store.set('pc-wb-snap',JSON.stringify(world));
     if(offline){
+      const noop=()=>{},resp=()=>Promise.resolve({data:null,error:'offline'});
+      env.g.performance={now:()=>Date.now(),mark:noop,measure:noop,getEntriesByType:()=>[]};
+      env.g.setTimeout=(cb,ms,...args)=>{if(typeof cb==='function'&&!ms)Promise.resolve().then(()=>cb(...args));return 0;};
+      env.g.fetch=()=>Promise.reject(Error('离线模拟禁止网络'));
+      env.g.LANG_PICK={pref:'fr',lang:'fr'};
+      env.g.LANG_FILES={fr:[],en:[]};
       const D=env.g.Date,now=offline.now;
       env.g.Date=new Proxy(D,{apply(){return new D(now).toString();},construct(t,a){return new t(...(a.length?a:[now]));},get(t,k){return k==='now'?()=>now:Reflect.get(t,k);}});
       env.store.set('gachamon-save-v1',offline.raw);
@@ -1479,6 +1485,12 @@ if(!port)for(const key of ['fetch','XMLHttpRequest','WebSocket','EventSource','i
     let error=null;
     try{compiled(...names.map(k=>env.g[k]),slot);}catch(e){error=e;}
     const ns=slot.ns;
+    if(offline&&ns){
+      const noop=()=>{},resp=()=>Promise.resolve({data:null,error:'offline'});
+      if(!ns.Cloud)ns.Cloud={user:null,hold:false,eggServer:false,touch:noop,rush:noop,prize:noop,pushNow:()=>Promise.resolve(false),friends:{list:[]},raids:{days:resp,reroll:resp,submitMany:resp,board:resp,zoneSubmit:resp,zoneBoard:resp}};
+      if(!ns.UI)ns.UI={fmt:n=>String(n??''),esc:s=>String(s??''),regName:r=>String(r??''),itemName:k=>String(k??''),monSrc:()=>'',itemSrc:()=>'',toast:noop};
+      if(error)throw Error('离线引擎初始化：'+(error.stack||error.message||String(error)));
+    }
     if(!ns||!ns.Game||!ns.Underground||!ns.Adventure||!ns.CONFIG||!ns.STORY)throw Error('游戏副本不能启动：'+(error?.message||'模块未取得'));
     return {ns,env,error,slot};
   }
@@ -3602,6 +3614,7 @@ async function offlineRun(save,opts){
   if(!(span>=900000&&span<=ns.CONFIG.OFFLINE_MAX_MS))throw Error('推演时长超出游戏上限');
   snapshotTime=tick+span;
   try{ns.Clock.now=()=>snapshotTime;}catch{}
+  if(!ns.FriendLend&&ns.CONFIG.FRIENDS)installLending(ns);
   G.load();
   if(friendRows.length&&G.S){
     if(ns.Cloud?.friends)ns.Cloud.friends.list=friendRows;
@@ -3753,7 +3766,8 @@ function compileOfflineWorker(src){
   if(!end||end<m.index||!src.slice(m.index,end).includes(name+'.Underground='))throw Error('未识别游戏逻辑模块边界');
   const head=src.slice(0,end).trimEnd();
   if(!head.endsWith(','))throw Error('游戏逻辑模块边界异常');
-  const code='function('+UG_ENV_NAMES.join(',')+',__pccEnv){\n'+head.slice(0,-1)+';__pccEnv.ns='+name+';})();\n}';
+  const captured=head.slice(0,-1).replace(m[0],name+'=__pccEnv.ns='+m[0].slice(name.length+1));
+  const code='function('+UG_ENV_NAMES.join(',')+',__pccEnv){\n'+captured+';})();\n}';
   return '('+undergroundWorker.toString()+')('+code+','+JSON.stringify(UG_ENV_NAMES)+');';
 }
 function compileUGWorker(src){
@@ -3824,10 +3838,14 @@ function runUGJob(kind,save,opts,update){
         undergroundWorker(bundledEngine,UG_ENV_NAMES,local);
         const port=local;setTimeout(()=>{if(!port.cancelled)port.onmessage({data});},15);
       }else{
-        url=URL.createObjectURL(new Blob([kind==='offline'?compileOfflineWorker(src):compileUGWorker(src)],{type:'text/javascript'}));
+        const workerCode=kind==='offline'?compileOfflineWorker(src):compileUGWorker(src);
+        if(kind==='offline'){
+          try{new Function(workerCode);}catch(e){throw Error('离线引擎脚本语法检查失败：'+e.message);}
+        }
+        url=URL.createObjectURL(new Blob([workerCode],{type:'text/javascript'}));
         worker=new Worker(url);
         worker.onmessage=e=>receive(e.data);
-        worker.onerror=e=>{e.preventDefault();retry(e.message);};
+        worker.onerror=e=>{e.preventDefault();retry(kind==='offline'?(e.message||e.error?.message||'Worker 启动异常（浏览器未提供详细错误）')+' · '+(e.filename||'worker')+':'+(e.lineno||0)+':'+(e.colno||0):e.message);};
         worker.onmessageerror=()=>retry('模拟数据传输失败');
         worker.postMessage(data);
       }
@@ -5670,7 +5688,7 @@ function mqName(e){
   if(e.gem){const item=DATA.catalog.find(x=>x.key===e.key||x.mega===e.id);return (e.shiny?'★ ':'')+(item?.name||wildSpeciesName(e.id)||e.key||'Mega')+' 进化石';}
   return (e.shiny?'★ ':'')+ugName({id:e.id,name:wildSpeciesName(e.base)});
 }
-const MQ_AWAY_RESULT='mq:away:result:v3';
+const MQ_AWAY_RESULT='mq:away:result:v4';
 const mqOnTitle=()=>mqGameState()==='title';
 // 游戏在标题页每 5 秒记录时钟，设备时间跳变超过 30 秒时会单独校时。
 // 只在设备明显超前时按游戏已确认的时间显示，不改变存档起点或推演时长。
