@@ -3602,9 +3602,20 @@ async function offlineRun(save,opts){
   if(!(span>=900000&&span<=ns.CONFIG.OFFLINE_MAX_MS))throw Error('推演时长超出游戏上限');
   snapshotTime=tick+span;
   try{ns.Clock.now=()=>snapshotTime;}catch{}
-  if(ns.CONFIG.FRIENDS)installLending(ns);
   G.load();
-  ns.FriendLend?.keep?.();
+  if(friendRows.length&&G.S){
+    if(ns.Cloud?.friends)ns.Cloud.friends.list=friendRows;
+    const offers=new Map();
+    for(const f of friendRows)for(const m of list(f?.lend)){
+      if(!f.uid||!m?.u||!Number.isInteger(+m.id)||!(+m.level>0))continue;
+      const uid='f:'+f.uid+':'+m.u;
+      offers.set(uid,{uid,id:+m.id,level:Math.min(100,Math.max(1,Math.floor(+m.level))),xp:0,shiny:!!m.shiny,rank:Math.max(0,Math.min(5,+m.rank||0)),...(m.taste?{taste:m.taste}:{}),lent:{from:String(f.uid),name:String(f.name||''),u:String(m.u)}});
+    }
+    for(const arr of [...Object.values(G.S.eventTeams||{}),G.S.road])for(const uid of list(arr)){
+      if(!offers.has(uid))continue;
+      G.S.fl||={};G.S.fl.copies||={};G.S.fl.copies[uid]||=offers.get(uid);
+    }
+  }
   if(!G.S||!G.teamMons()?.length)throw Error('队伍为空，请先在游戏中上阵');
   if(!A.offline||G.time()!==tick+span)throw Error('当前版本无法对齐离线时间');
   const z=G.S.adv?.zone,r=G.S.adv?.event,raid=r?.raid?r:null;
@@ -3727,6 +3738,24 @@ function exposeUGRules(core,ns){
      !/,simulate:[\w$]+$/.test(module)||module.includes('mqLoot:'))return core;
   return core.slice(0,end)+',mqLoot:'+loot+',mqPools:'+pools+core.slice(end);
 }
+async function readOfflineCore(url,signal){
+  const res=await fetch(url,{credentials:'same-origin',cache:'force-cache',redirect:'error',signal});
+  if(!res.ok)throw Error('游戏引擎 HTTP '+res.status);
+  const src=await res.text();
+  if(!src||src.length>12000000)throw Error('游戏引擎内容异常');
+  return src;
+}
+function compileOfflineWorker(src){
+  const m=/\b([A-Za-z_$][\w$]*)=new Proxy\(Object\.create\(null\),\{get:/.exec(src);
+  if(!m)throw Error('未识别游戏模块入口');
+  const name=m[1],marker=new RegExp('\\b'+name.replace(/[$]/g,'\\function compileUGWorker(src){')+'\\.Music\\s*=');
+  const end=marker.exec(src)?.index;
+  if(!end||end<m.index||!src.slice(m.index,end).includes(name+'.Underground='))throw Error('未识别游戏逻辑模块边界');
+  const head=src.slice(0,end).trimEnd();
+  if(!head.endsWith(','))throw Error('游戏逻辑模块边界异常');
+  const code='function('+UG_ENV_NAMES.join(',')+',__pccEnv){\n'+head.slice(0,-1)+';__pccEnv.ns='+name+';})();\n}';
+  return '('+undergroundWorker.toString()+')('+code+','+JSON.stringify(UG_ENV_NAMES)+');';
+}
 function compileUGWorker(src){
   let code;
   if(!src)code=bundledEngine.toString();
@@ -3766,6 +3795,7 @@ function runUGJob(kind,save,opts,update){
     note(label+' · 准备计算…');
     const retry=reason=>{
       if(stopped||id!==serial)return;
+      if(kind==='offline'){done({kind:'error',message:'实际游戏引擎运行失败：'+(reason||'未知异常')});return;}
       if(src)return launch(null);
       if(!inline)return launch(null,true);
       done({kind:'error',message:reason||'计算未完成，请重试'});
@@ -3777,6 +3807,7 @@ function runUGJob(kind,save,opts,update){
     const receive=d=>{
       if(stopped||id!==serial)return;
       if(d.kind==='ready'||d.kind==='progress'){arm();if(d.kind==='progress')update({...d,label});return;}
+      if(kind==='offline'&&d.kind==='error'){retry(d.message);return;}
       if(d.kind==='error'&&!inline&&(d.teamError||d.boot||/reading ['"]team|\.team\b|读取队伍|is not a function|is not defined|DataCloneError|out of memory/i.test(d.message))){
         if(src)return launch(null);
         return launch(null,true);
@@ -3793,7 +3824,7 @@ function runUGJob(kind,save,opts,update){
         undergroundWorker(bundledEngine,UG_ENV_NAMES,local);
         const port=local;setTimeout(()=>{if(!port.cancelled)port.onmessage({data});},15);
       }else{
-        url=URL.createObjectURL(new Blob([compileUGWorker(src)],{type:'text/javascript'}));
+        url=URL.createObjectURL(new Blob([kind==='offline'?compileOfflineWorker(src):compileUGWorker(src)],{type:'text/javascript'}));
         worker=new Worker(url);
         worker.onmessage=e=>receive(e.data);
         worker.onerror=e=>{e.preventDefault();retry(e.message);};
@@ -3804,6 +3835,16 @@ function runUGJob(kind,save,opts,update){
   }
   async function begin(){
     if(stopped)return;
+    if(kind==='offline'){
+      if(!source)throw Error('未找到实际游戏引擎，请返回游戏刷新后重试');
+      if(typeof Worker!=='function')throw Error('当前浏览器不支持离线预测 Worker');
+      note('正在加载实际游戏引擎…');
+      controller=new AbortController();
+      timer=setTimeout(()=>controller?.abort(),25000);
+      try{const src=await readOfflineCore(source[1],controller.signal);if(!stopped)launch(src);}
+      catch(e){if(!stopped)done({kind:'error',message:'实际游戏引擎加载失败：'+e.message});}
+      return;
+    }
     if(source&&build!==BUILD&&typeof Worker==='function'){
       note('正在识别当前游戏版本…');
       controller=new AbortController();
@@ -5479,11 +5520,37 @@ function returnLeft(plan,now,compact=false){
 const MQ_OFF='/privacy',MQ_LOCK='mq:active-game:316',MQ_SAVE='gachamon-save-v1';
 const mqStandalone=/^\/privacy\/?$/.test(location.pathname)&&location.hash?.startsWith('#mq-away=');
 const mqParams=new URLSearchParams(mqStandalone?location.hash.slice(1):'');
+const MQ_ENGINE_PATH='mq:away:engine:v1';
+let mqResolvedEngine=null;
+function mqNormalizeEngine(raw){
+  try{const u=new URL(raw,location.href),m=u.pathname.match(/\/(app\.[a-z0-9_-]+\.js)$/i);
+    if(u.origin===location.origin&&m)return [m[1],u.href];
+  }catch{}
+}
+function mqPageEngines(){
+  const urls=[...Array.from(document.scripts||[],x=>x.src).reverse()];
+  try{urls.push(...performance.getEntriesByType('resource').map(x=>x.name).reverse());}catch{}
+  return urls.map(mqNormalizeEngine).filter(Boolean);
+}
 function mqGameSource(){
-  if(!mqStandalone)return gameSources()[0];
-  const path=mqParams.get('app')||'';
-  const file=path.match(/^\/(?:bundle\/)?(app\.[a-f0-9]{6,64}\.js)$/i);
-  return file?[file[1],location.origin+path]:undefined;
+  if(mqResolvedEngine)return mqResolvedEngine;
+  if(mqStandalone){const p=mqNormalizeEngine(mqParams.get('app')||'');if(p)return p;}
+  if(mqGameState()==='running'){const p=mqPageEngines()[0];if(p)return p;}
+  try{const p=mqNormalizeEngine(sessionStorage.getItem(MQ_ENGINE_PATH)||'');if(p)return p;}catch{}
+  return mqPageEngines()[0];
+}
+async function mqResolveOfflineEngine(){
+  const p=mqGameSource();if(p)return p;
+  const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),15000);
+  try{
+    const res=await fetch('/boot.js',{credentials:'same-origin',cache:'default',redirect:'error',signal:ac.signal});
+    if(!res.ok)throw Error('boot.js HTTP '+res.status);
+    const body=await res.text();
+    for(const m of body.matchAll(/(?:https?:\/\/[^"'\s)]+)?\/(?:bundle\/)?app\.[a-z0-9_-]+\.js/gi)){
+      const p=mqNormalizeEngine(m[0]);if(p){mqResolvedEngine=p;return p;}
+    }
+    throw Error('boot.js 未找到实际游戏引擎');
+  }finally{clearTimeout(timer);}
 }
 const MQ_PENDING='mq:away:pending:v1';
 function mqPendingForecast(save){
@@ -5603,7 +5670,7 @@ function mqName(e){
   if(e.gem){const item=DATA.catalog.find(x=>x.key===e.key||x.mega===e.id);return (e.shiny?'★ ':'')+(item?.name||wildSpeciesName(e.id)||e.key||'Mega')+' 进化石';}
   return (e.shiny?'★ ':'')+ugName({id:e.id,name:wildSpeciesName(e.base)});
 }
-const MQ_AWAY_RESULT='mq:away:result:v2';
+const MQ_AWAY_RESULT='mq:away:result:v3';
 const mqOnTitle=()=>mqGameState()==='title';
 // 游戏在标题页每 5 秒记录时钟，设备时间跳变超过 30 秒时会单独校时。
 // 只在设备明显超前时按游戏已确认的时间显示，不改变存档起点或推演时长。
@@ -5725,6 +5792,8 @@ function createAwayPage(host,solo=false,pending=null,onForecastChange=null){
       const save=readSave(read());
       if(!save.team?.length)throw Error('请先上阵精灵，再开始预测。');
       const options={minutes:duration.value,mode:mode.value};
+      const actual=mqPageEngines()[0]||mqGameSource();
+      if(actual)try{sessionStorage.setItem(MQ_ENGINE_PATH,actual[1]);}catch{}
       if(!standalone&&navigator.locks?.request){
         try{
           sessionStorage.setItem(MQ_PENDING,JSON.stringify({...options,owner:mqTrainerKey(save),account:mqCloudOwner(),at:Date.now()}));
@@ -5905,6 +5974,8 @@ function createAwayPage(host,solo=false,pending=null,onForecastChange=null){
       }
       const other=await mqOtherGame();
       if(token!==seq||blocked(other))return;
+      await mqResolveOfflineEngine();
+      if(token!==seq)return;
       const snap=read();
       if(!snap){wait('等待游戏存档');return;}
       if(!unchanged(snap)){
