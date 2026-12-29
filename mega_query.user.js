@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mega石查询
 // @namespace    local.pokecatch.mega-query
-// @version      3.25.6
+// @version      3.25.7
 // @description  Mega 石、路闪、口味预测、地下通道配队与收益预测、离线预测。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
@@ -5592,7 +5592,7 @@ function mqName(e){
   return (e.shiny?'★ ':'')+ugName({id:e.id,name:wildSpeciesName(e.base)});
 }
 const MQ_AWAY_RESULT='mq:away:result:v1';
-const mqOnTitle=()=>document.body.classList.contains('titled')||!!document.querySelector('.title-fx .ti-go');
+const mqOnTitle=()=>mqGameState()==='title';
 function mqEventPlan(r,e){
   return returnPlan(r.tick,8*3600000,{at:e.at,status:'caught',until:e.match?r.until:0});
 }
@@ -5615,7 +5615,7 @@ function mqLead(ms){
   const mins=Math.ceil(ms/60000);
   return mins<60?mins+' 分钟':Math.floor(mins/60)+' 小时'+(mins%60?' '+mins%60+' 分':'');
 }
-function createAwayPage(host,solo=false,pending=null){
+function createAwayPage(host,solo=false,pending=null,onForecastChange=null){
   const el=mqEl,root=el('div','mq-away'),hero=el('div','mq-hero'),bar=el('div','mq-line'),
     badge=el('span','mq-badge'),stamp=el('small'),heading=el('div','mq-title'),lead=el('small'),
     clock=el('div','mq-clock'),left=el('div','mq-left'),meter=el('progress'),
@@ -5753,6 +5753,7 @@ function createAwayPage(host,solo=false,pending=null){
           const text=JSON.stringify({owner:mqTrainerKey(save),account,source,r,index:ev.indexOf(e),label});
           localStorage.setItem(MQ_AWAY_RESULT,text);
           if(restored)restoredText=text;
+          onForecastChange?.();
         }catch{
           const failure='无法在此设备保存上线倒计时。';
           if(!alerts.includes(failure))alerts.push(failure);
@@ -6159,7 +6160,7 @@ function mqTasteHover(el,load){
   return ()=>{close();for(const off of handlers)off();};
 }
 
-const MQ_VERSION='3.25.6';
+const MQ_VERSION='3.25.7';
 function mqUpdateButton(panel,header,el){
   const row=el('div',null,'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 10px;background:#fff;border-bottom:1px solid #dce5ed;flex:none;');
   row.className='mq-update-bar';
@@ -6299,7 +6300,7 @@ function show(raw,save){
     closePanel.addEventListener('click',()=>setCollapsed(true));header.append(closePanel);
     panel.append(header,megaPane,underPane,offPane);renderTabs();
     mqUpdateButton(panel,header,el);
-    const offlineUI=createAwayPage(offPane,false,pendingForecast);
+    const offlineUI=createAwayPage(offPane,false,pendingForecast,()=>{refresh();schedule();});
 
     // Upcoming windows are independent of the stone RNG; refresh on minute boundary or save changes.
     const scheduleBox=el('div',null,'padding:8px 10px;border-bottom:1px solid #d8e0e8;background:#f7f9f8;flex-shrink:0;');
@@ -6570,7 +6571,7 @@ function show(raw,save){
       tab.setAttribute('aria-expanded',String(!collapsed));
       if(collapsed){
         farmEpoch++;farmMessage.hidden=true;
-        if(focus&&home)refresh();
+        if(focus)refresh();
         placeTab(tabTop??window.innerHeight*.42);
         if(focus)tab.focus({preventScroll:true});
       }else if(focus){refresh(true,true);switchers[current].focus({preventScroll:true});}
@@ -6622,7 +6623,7 @@ function show(raw,save){
     let megaSig=megaSignature(save),shinySig=shinySignature(save,Date.now()),timer=null,stopped=false;
     const awayName=el('span'),awayTime=el('span',null,'font-variant-numeric:tabular-nums;color:#09675d;white-space:nowrap;');
     function updateTab(onTitle=mqOnTitle()){
-      home=onTitle?mqHomeForecast(save,builds[0]):null;
+      home=onTitle?mqHomeForecast(save,mqGameSource()?.[0]||builds[0]):null;
       if(!home&&beforeHome&&(!onTitle||panel.dataset.megaCollapsed==='true')){
         current=beforeHome;beforeHome=null;renderTabs();
       }
