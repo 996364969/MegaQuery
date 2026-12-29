@@ -603,6 +603,43 @@ class MegaQuery(unittest.TestCase):
         self.away_tick(7)
         self.assertEqual(self.js("jobs.length"), 2)
 
+    def test_title_uses_current_job_even_if_other_tab_replaces_cache(self):
+        ui = self.setup_away()
+        ui.get_by_role("button", name="开始预测").click()
+        self.away_tick(1)
+        self.away_tick(3)
+        self.js("jobs[0].finish()")
+        expect(ui.locator(".mq-title")).to_have_text("★ 皮卡丘")
+        self.js("""()=>{
+          const key='mq:away:result:v1',data=JSON.parse(localStorage.getItem(key));
+          data.r.events[0].at=1000;
+          data.r.events[0].id=150;
+          localStorage.setItem(key,JSON.stringify(data));
+        }""")
+        self.page.get_by_label("收回悬浮条").click()
+        bar = self.page.locator("[data-mega-version] > button:last-child")
+        expect(bar).to_have_text("★ 皮卡丘 · 00:03:57 后可上线")
+        bar.click()
+        expect(ui.locator(".mq-left")).to_have_text("还剩 00:03:57")
+        self.assertEqual(self.js("jobs.length"), 1)
+
+    def test_device_time_jump_does_not_announce_capture_early(self):
+        ui = self.setup_away()
+        self.js("localStorage.setItem('pokecatch.clock',Date.now())")
+        ui.get_by_role("button", name="开始预测").click()
+        self.away_tick(1)
+        self.away_tick(3)
+        self.js("jobs[0].finish()")
+        self.js("localStorage.setItem('pokecatch.clock',Date.now()+2000)")
+        self.page.clock.set_fixed_time(datetime(2026, 12, 28, 10, 5, tzinfo=timezone.utc))
+        expect(ui.locator(".mq-left")).to_have_text("还剩 00:03:55")
+        self.page.get_by_label("收回悬浮条").click()
+        bar = self.page.locator("[data-mega-version] > button:last-child")
+        expect(bar).to_have_text("★ 皮卡丘 · 00:03:55 后可上线")
+        self.js("localStorage.setItem('pokecatch.clock',Date.now())")
+        expect(bar).to_have_text("★ 皮卡丘 · 可上线")
+        self.assertTrue(self.js("jobs.length===1 && clicks===0 && localStorage.getItem('gachamon-save-v1')===initialSave"))
+
     def test_cache_requires_version_and_save_stamp(self):
         self.predict_away()
         self.page.goto(URL)
