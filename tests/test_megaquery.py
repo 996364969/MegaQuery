@@ -14,7 +14,8 @@ SCRIPT = (ROOT / "mega_query.user.js").read_text()
 HARNESS = Path(__file__).with_name("harness.js").read_text()
 APP = os.getenv("POKECATCH_SOURCE")
 EXPORT = """window.mqTest={BUILD,run:runUGJob,compileUGWorker,shinyInfo,captureText,query,readSave,
-  wildNaturalRate,farmBlock,ugNumbers,ugTrack,ugTotals,ugMilestones,ugPoolKey,ugDay};"""
+  wildNaturalRate,farmBlock,ugNumbers,ugTrack,ugTotals,ugMilestones,ugPoolKey,ugDay,
+  mqReadKept,mqFriends,mqFriendRoster};"""
 URL = "https://pokecatch-online.app/"
 
 
@@ -182,7 +183,7 @@ class MegaQuery(unittest.TestCase):
         self.page.clock.run_for(10000)
         panel = self.page.locator("[data-mega-version]")
         self.assertEqual(panel.count(), 1)
-        self.assertEqual(panel.get_attribute("data-mega-version"), "3.25.3")
+        self.assertEqual(panel.get_attribute("data-mega-version"), "3.25.4")
         self.assertTrue(SCRIPT.startswith((ROOT / "mega_query.meta.js").read_text()))
 
     def test_quota_and_partial_completion(self):
@@ -309,6 +310,107 @@ class MegaQuery(unittest.TestCase):
           return [r.zoneGem,r.zoneFull,r.events.filter(e=>e.gem).length];
         }""")
         self.assertEqual(result, [True,True,0])
+
+    def test_friend_deltas_reach_underground(self):
+        self.js("""()=>{
+          window.fetch=async()=>({ok:true,clone:()=>({json:async()=>window.reply})});
+          localStorage.setItem('pokecatch-cloud-user',JSON.stringify({user:'me'}));
+        }""")
+        self.load()
+        result = self.js("""async()=>{
+          const s=await fixture();putSave(s);
+          const friend=(uid,id)=>({uid,status:'accepted',name:uid+'#123',pts:1,
+            team:[{id:25,level:80}],lend:[{id,u:'mon',level:100,rank:5}]});
+          const a=friend('a',6),b=friend('b',9),c={...friend('c',3),lend:[]};
+          const same=({uid})=>({status:'accepted',uid,same:true});
+          const cache=friends=>localStorage.setItem('pokecatch-cloud-friends',
+            JSON.stringify({user:'me',at:now,friends}));
+          const read=()=>{mq.mqReadKept(s,true);return mq.mqFriendRoster(s).map(m=>[m.uid,m.id,m.fb])};
+          const refresh=async(data,method='friends_list')=>{
+            window.reply=data;
+            await fetch('https://qglircqqrtgdvxawisoz.supabase.co/rest/v1/rpc/'+method);
+            await Promise.resolve();
+            return read();
+          };
+          cache([a,b,c]);
+          const before=read();
+          const allSame=await refresh([same(a),same(b),same(c)]);
+          const changed=friend('b',3);
+          const mixed=await refresh({list:[changed,{...same(a),pts:80},same(c)]},'friend_gift');
+          const job=(kind,opts)=>new Promise((resolve,reject)=>mq.run(kind,s,opts,d=>{
+            if(d.kind==='error')reject(Error(d.message));
+            if(d.kind==='result')resolve(d.value);
+          }));
+          const plan=await job('plan',{depth:'mobile',goal:'reward'});
+          const custom=await job('custom',{theme:'crystal',bay:0,from:1,team:['m0','m1','f:a:mon']});
+          const loan=custom.team[2];
+          const removed=await refresh({flist:[same(b),{...same(a),lend:[]}]},'cloud_sync');
+          const withdrawn=await refresh([same(a)]);
+          const empty=await refresh([]);
+          return [before,allSame,mixed,plan.loanCount,[loan.id,loan.lent.name,loan.fb],removed,withdrawn,empty];
+        }""")
+        initial = [["f:a:mon", 6, 0.03], ["f:b:mon", 9, 0.03]]
+        self.assertEqual(result, [initial, initial, [["f:a:mon", 6, 0.15], ["f:b:mon", 3, 0.03]],
+                                   2, [6, "a", 0.15], [["f:b:mon", 3, 0.03]], [], []])
+
+    def test_friend_cache_scope_and_recovery(self):
+        self.js("window.fetch=async()=>({ok:true,clone:()=>({json:async()=>window.reply})})")
+        self.load()
+        result = self.js("""async()=>{
+          const s=await fixture();putSave(s);
+          const a={uid:'a',status:'accepted',lend:[{id:6,u:'one',level:100}]};
+          const user=id=>localStorage.setItem('pokecatch-cloud-user',JSON.stringify({user:id}));
+          const cache=(at,friends)=>localStorage.setItem('pokecatch-cloud-friends',
+            JSON.stringify({user:'me',at,friends}));
+          const read=()=>{mq.mqReadKept(s,true);return mq.mqFriends(s)?.flatMap(f=>f.lend.map(m=>m.id))??null};
+          const delta=async()=>{
+            window.reply=[{uid:'a',status:'accepted',same:true}];
+            await fetch('https://qglircqqrtgdvxawisoz.supabase.co/rest/v1/rpc/friends_list');
+            await Promise.resolve();
+            return read();
+          };
+          user('me');cache(now-86400001,[a]);
+          const expired=await delta();
+          cache(now-12*3600000,[a]);
+          const stale=read(),restored=await delta();
+          user('other');
+          const switched=read(),unmatched=await delta();
+          user('me');cache(now,[{...a,lend:[{id:9,u:'two',level:100}]}]);
+          return [expired,stale,restored,switched,unmatched,read()];
+        }""")
+        self.assertEqual(result, [None, None, [6], None, None, [9]])
+
+    def test_loan_candidates_match_underground_rules(self):
+        self.load()
+        result = self.js("""async()=>{
+          const s=await fixture(),day=mq.ugDay(now);
+          const friends=[[6,70061,150],[501,650,90025],[9,3,149],[45,46,47]].map((ids,i)=>({
+            uid:'p'+i,status:'accepted',lend:ids.map(id=>({u:'m'+id,id,level:100}))
+          }));
+          localStorage.setItem('pokecatch-cloud-user',JSON.stringify({user:'me'}));
+          localStorage.setItem('pokecatch-cloud-friends',JSON.stringify({user:'me',at:now,friends}));
+          mq.mqReadKept(s,true);
+          s.fl={day,used:{'f:p2:m9':1,'f:p3:x':1,'f:p3:y':1,'f:p3:z':1}};
+          s.under.used={'f:p2:m3':1};
+          s.under.slots=[{...trip(1),team:['m0','m1','f:p2:m149']}];
+          const compare=async()=>{
+            const pool=await runJob('probe',s,{friends:mq.mqFriends(s)},`
+              load(save,now);loadLoans();return loanPool.map(m=>m.id).sort((a,b)=>a-b);
+            `);
+            const candidates=mq.mqFriendRoster(s).map(m=>m.id).sort((a,b)=>a-b);
+            return [candidates,pool];
+          };
+          const complete=await compare();
+          s.adv.unlocked=64;s.adv.badges=['Forêt'];
+          const locked=await compare();
+          s.adv.badges.push('Maître Sinnoh');
+          const sinnoh=await compare();
+          s.link={to:'sinnoh',side:'to',stash:{team:[]}};
+          return [complete,locked,sinnoh,await compare()];
+        }""")
+        for candidates, pool in result:
+            self.assertEqual(candidates, pool)
+        self.assertEqual([x[0] for x in result], [[6, 501, 650, 70061, 90025], [], [6, 70061, 90025], []])
 
     def test_borrowed_mon_and_loot(self):
         self.load()

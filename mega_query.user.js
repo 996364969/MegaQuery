@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mega石查询
 // @namespace    local.pokecatch.mega-query
-// @version      3.25.3
+// @version      3.25.4
 // @description  Mega 石、路闪、口味预测、地下通道配队与收益预测、离线预测。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
@@ -407,25 +407,57 @@ function mqCloudOwner(){
 function mqCleanOffers(rows){
   const clean=[];
   for(const f of rows){
-    if(f?.status!=='accepted'||!f.uid||!Array.isArray(f.lend))continue;
-    const lend=f.lend.filter(x=>x?.u&&Number.isInteger(+x.id)&&+x.id>0&&+x.level>0).map(x=>({
+    if(f?.status!=='accepted'||!f.uid)continue;
+    const lend=(Array.isArray(f.lend)?f.lend:[]).filter(x=>x?.u&&Number.isInteger(+x.id)&&+x.id>0&&+x.level>0).map(x=>({
       u:String(x.u),id:+x.id,level:+x.level,rank:+x.rank||0,shiny:!!x.shiny,...(x.shiny&&x.sb!=null&&x.sb>=0?{sb:Math.min(20,x.sb|0)}:{}),taste:x.taste
     }));
-    if(lend.length)clean.push({status:'accepted',uid:String(f.uid),name:String(f.name||'好友').split('#')[0].slice(0,45),
-      since:f.since,pts:+f.pts||0,fpIn:Array.isArray(f.fpIn)?f.fpIn.slice(0,2):null,lend});
+    const row={status:'accepted',uid:String(f.uid),name:String(f.name||'好友').split('#')[0].slice(0,45),
+      since:f.since,pts:+f.pts||0,fpIn:Array.isArray(f.fpIn)?f.fpIn.slice(0,2):null,lend};
+    // same 只覆盖明确返回的字段。未设置助战的好友也保留标识，以便下次匹配。
+    if(f.same){
+      row.same=true;
+      for(const k of ['name','since','pts','fpIn','lend'])if(!Object.hasOwn(f,k))delete row[k];
+    }
+    clean.push(row);
   }
   return clean;
+}
+const mqFriendStorage='pokecatch-cloud-friends';
+function mqFriendBase(owner,account,now){
+  const sameAccount=account===mqLoans.account;
+  const previous=sameAccount&&owner===mqLoans.owner&&(owner||account)&&
+    Math.abs(now-mqLoans.receivedAt)<86400000?mqLoans.list:null;
+  if(!account||sameAccount&&mqLoans.owner&&owner!==mqLoans.owner)return previous;
+  // 游戏可用 24 小时内的旧快照补齐增量。单独使用缓存配队仍限当天一小时内。
+  try{
+    const kept=JSON.parse(localStorage.getItem(mqFriendStorage));
+    if(kept?.user===account&&Array.isArray(kept.friends)&&Math.abs(now-kept.at)<86400000&&
+       kept.at>(mqLoans.cacheBarrier||0)&&(!previous||kept.at>mqLoans.receivedAt))
+      return mqCleanOffers(kept.friends);
+  }catch{}
+  return previous;
 }
 function mqAcceptFriends(rows,seq,owner,at=Date.now(),source='live',account=mqCloudOwner()){
   if(!Array.isArray(rows)||seq<mqLoans.seq)return;
   const clean=mqCleanOffers(rows);
+  if(clean.some(f=>f.same)){
+    const base=mqFriendBase(owner,account,at);
+    const prior=new Map((base||[]).map(f=>[f.uid,f]));
+    // 只保留本次响应中的好友，不能把删除或撤回的助战从旧名单中补回来。
+    for(const [i,f] of clean.entries()){
+      if(!f.same)continue;
+      const old=prior.get(f.uid);
+      if(!old||old.same){mqLoans.checked=0;return;} // 等游戏重新取全量，不发布残缺名单
+      const {same,...fields}=f;
+      clean[i]={...old,...fields};
+    }
+  }
   mqLoans.seq=seq;mqLoans.receivedAt=at;mqLoans.source=source;mqLoans.why='';
   mqLoans.account=account;
   if(mqLoans.owner===owner&&JSON.stringify(clean)===JSON.stringify(mqLoans.list))return;
   mqLoans.list=clean;mqLoans.owner=owner;mqLoans.revision++;
 }
 // 0.6.35 刷新好友会写入 localStorage，当天一小时内可复用。旧客户端才会把名单放在 kept。
-const mqFriendStorage='pokecatch-cloud-friends';
 function mqReadKept(s,force=false){
   if(s?.trainer?.id==null||s.trainer.since==null)return;
   const now=Date.now(),owner=mqTrainerKey(s);
@@ -536,16 +568,35 @@ function mqFriends(s){
   if(mqLoans.list&&!mqLoans.owner)mqLoans.owner=mqTrainerKey(s);
   return mqLoans.owner===mqTrainerKey(s)?mqLoans.list:null;
 }
+// 0.6.351 的 regionDone 按联盟章节或冠军徽章判定。配队引擎仍用 UG.why 复核。
+const mqLeagues={kanto:[13,'Maître'],johto:[29,'Maître Johto'],hoenn:[47,'Maître Hoenn'],
+  sinnoh:[64,'Maître Sinnoh'],unova:[82,'Maître Unys'],kalos:[100,'Maître Kalos']};
+function mqLoanRegions(s){
+  const adv=s.adv||{};
+  // 借用副本没有 reg，游戏按关都处理跨地区联动限制。
+  if(s.link?.to==='sinnoh'||s.link?.to==='kanto')return [];
+  return Object.entries(DEX_RANGES).filter(([key])=>{
+    const [chapter,badge]=mqLeagues[key];
+    return adv.unlocked>chapter||list(adv.badges).includes(badge);
+  }).map(([,range])=>range);
+}
 function mqFriendRoster(s){
   const rows=mqFriends(s)||[],fl=s.fl||{},day=ugDay(),used=fl.day===day?fl.used||{}:{},all=[];
+  if(!rows.length)return all;
+  const regions=mqLoanRegions(s);
+  if(!regions.includes(DEX_RANGES.sinnoh))return all;
   const dispatched=s.under?.day===day?s.under.used||{}:{};
   const active=new Set(list(s.under?.slots).flatMap(slot=>list(slot.team)));
   for(const f of rows){
+    if(Object.keys(used).filter(k=>k.startsWith("f:"+f.uid+":")).length>=3)continue;
     const pts=f.pts+(f.since?[fl.fp?.[f.uid],f.fpIn].reduce((n,x)=>n+(x?.[1]===f.since?Number(x[0])||0:0),0):0);
     const lv=[1,15,40,80].filter(x=>pts>=x).length;
     for(const m of f.lend){
       const uid='f:'+f.uid+':'+m.u;
-      if(used[uid]||dispatched[uid]||active.has(uid)||Object.keys(used).filter(k=>k.startsWith("f:"+f.uid+":")).length>=3)continue;
+      if(used[uid]||dispatched[uid]||active.has(uid))continue;
+      const base=[90025,90125,90225].includes(m.id)?25:wildBaseSpecies(m.id);
+      if(WILD_SPECIES.get(base)?.legendary||!regions.some(([lo,hi])=>base>=lo&&base<=hi))continue;
+      active.add(uid);
       all.push({...m,uid,lent:{from:f.uid,name:f.name,u:m.u},friendLevel:lv,fb:[0,.03,.06,.1,.15][lv]});
     }
   }
@@ -949,7 +1000,7 @@ const GOLD_CAPTURE_MULTIPLIER = 1.5;
 const WILD_CAPTURE_LIMIT = 0.6;
 const WILD_RARITY_LABELS = ["常见","少见","稀有","传说","独一无二","至尊"];
 const WILD_SPECIES = new Map(WILD_SPECIES_DATA.map(([id, rate, rarity, legendary]) => [
-  id, {rarity, baseCatch:Math.min(WILD_CAPTURE_LIMIT, legendary ? 3 / 255 : rate * 0.6 / 255)}
+  id, {rarity, legendary:!!legendary, baseCatch:Math.min(WILD_CAPTURE_LIMIT, legendary ? 3 / 255 : rate * 0.6 / 255)}
 ]));
 const WILD_GLOBAL_CAPTURE = {
   min:Math.min(...[...WILD_SPECIES.values()].map(row => row.baseCatch)),
@@ -5915,7 +5966,7 @@ function mqTasteHover(el,load){
   return ()=>{close();for(const off of handlers)off();};
 }
 
-const MQ_VERSION='3.25.3';
+const MQ_VERSION='3.25.4';
 function mqUpdateButton(panel,header,el){
   const row=el('div',null,'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 10px;background:#fff;border-bottom:1px solid #dce5ed;flex:none;');
   row.className='mq-update-bar';
