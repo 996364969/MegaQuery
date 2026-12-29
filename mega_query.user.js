@@ -5572,8 +5572,11 @@ function mqForecastInputs(save,snapshot){
   const m=file?.mega,weekly=m?.week&&Number.isInteger(+m.boss)?{week:m.week,boss:+m.boss,day:file.day}:null;
   // Only offers that may actually participate in an active game team are relevant to offline results.
   const wanted=new Set([...list(save.team),...list(save.road),...Object.values(save.eventTeams||{}).flat()].filter(x=>typeof x==='string'&&x.startsWith('f:')));
-  const friends=wanted.size?(mqFriends(save)||[]).filter(f=>[...wanted].some(u=>u.startsWith('f:'+f.uid+':'))):[];
-  return {rawSave:snapshot,dayfileRaw,world:worldSnapshot(),weekly,friends};
+  // Collapsed startup must hydrate the same loan snapshot as the calculation panel.
+  if(wanted.size)mqReadKept(save);
+  const roster=wanted.size?mqFriends(save):[];
+  const friends=(roster||[]).filter(f=>[...wanted].some(u=>u.startsWith('f:'+f.uid+':')));
+  return {rawSave:snapshot,dayfileRaw,world:worldSnapshot(),weekly,friends,friendsKnown:Array.isArray(roster)};
 }
 function mqForecastKey(save,minutes,mode,inputs){
   const tick=Math.round(Number(save?.lastTick||save?.updatedAt));
@@ -5736,14 +5739,24 @@ function createAwayPage(host,pending=null,onChange=()=>{}){
       localStorage.setItem(MQ_AWAY_RESULT,JSON.stringify(record));
     }catch{}
   }
-  function cached(snapshot,ctx=null){
+  function cached(snapshot,ctx=null,display=false){
     try{
       if(!snapshot)return null;
-      const key=(ctx||snapshotContext(snapshot)).key,text=localStorage.getItem(MQ_AWAY_RESULT)||'null';
-      if(cacheMemo?.key===key&&cacheMemo.text===text)return cacheMemo.value;
+      ctx=ctx||snapshotContext(snapshot);
+      const key=ctx.key,text=localStorage.getItem(MQ_AWAY_RESULT)||'null',missingFriends=display&&!ctx.inputs.friendsKnown;
+      if(cacheMemo?.key===key&&cacheMemo.text===text&&cacheMemo.missingFriends===missingFriends)return cacheMemo.value;
       const c=JSON.parse(text);
-      const value=c?.key===key&&key&&typeof c.label==='string'&&!c.label.includes('参考')&&Array.isArray(c.r?.events)&&Array.isArray(c.r?.ordinary)&&Number.isFinite(c.r.tick)?c:null;
-      cacheMemo={key,text,value};return value;
+      let match=!!key&&c?.key===key;
+      // On returning to the title screen, the game's friend cache may not yet be
+      // loaded (or may have aged out). Display the already calculated result for
+      // the exact same save, account, engine and settings; never reuse it for a
+      // new calculation unless all input fingerprints match.
+      if(!match&&key&&missingFriends&&typeof c?.key==='string'){
+        const a=JSON.parse(key),b=JSON.parse(c.key);
+        match=Array.isArray(a)&&Array.isArray(b)&&a.length===10&&b.length===10&&a.slice(0,9).every((v,i)=>v===b[i]);
+      }
+      const value=match&&typeof c.label==='string'&&!c.label.includes('参考')&&Array.isArray(c.r?.events)&&Array.isArray(c.r?.ordinary)&&Number.isFinite(c.r.tick)?c:null;
+      cacheMemo={key,text,missingFriends,value};return value;
     }catch{}
     return null;
   }
@@ -5851,8 +5864,8 @@ function createAwayPage(host,pending=null,onChange=()=>{}){
       note.textContent=state==='title'?'在登录首页直接预测，存档同步完成后自动开始。':state==='running'?'点击开始预测将退出游戏，返回登录首页自动计算。':'正在识别游戏状态，请稍候。';
     }
     if(active)return;
-    if(state==='title'&&!mqSync.pending&&next){
-      const c=cached(next);
+    if(state==='title'&&next){
+      const c=cached(next,null,true);
       if(c){
         if(phase!=='restored'||current!==next||currentInputKey!==c.key){phase='restored';current=raw=next;currentInputKey=c.key;results(c.r,c.label,c.index);}
         else countdown();
@@ -5929,7 +5942,8 @@ function createAwayPage(host,pending=null,onChange=()=>{}){
   }
   function sidebar(){
     if(mqGameState()!=='title')return null;
-    if(mqSync.pending||!view||!matchesCurrentInput())return active&&phase!=='done'?'离线预测中…':'离线预测';
+    const valid=phase==='restored'?current===read()&&cached(current,null,true)?.key===currentInputKey:!mqSync.pending&&matchesCurrentInput();
+    if(!view||!valid)return active&&phase!=='done'?'离线预测中…':'离线预测';
     const p=view.plan,now=Date.now();
     return view.name+(p?' · '+returnLeft(p,now):'');
   }

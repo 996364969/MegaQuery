@@ -15,7 +15,7 @@ t=makeTabs('running',true);t.sync();check('退出交接加载中仍显示离线�
 t=makeTabs('title');t.sync();t.switch('under');t.set('running');check('在首页主动选择普通 Tab 后保留选择',t.current()==='under');
 const start=source.indexOf('// Offline forecast controller'),end=source.indexOf('// 取自本版游戏图鉴',start),controller=source.slice(start,end);
 const pre=[
-"let fakeNow=1700000000000,state='title',gameSource=['app.a1d85fb417.js','https://pokecatch-online.app/bundle/app.a1d85fb417.js'],other=false;",
+"let fakeNow=1700000000000,state='title',gameSource=['app.a1d85fb417.js','https://pokecatch-online.app/bundle/app.a1d85fb417.js'],other=false,friendRoster=null,keptRoster=null,friendReads=0;",
 "const localStorage=makeStore(),sessionStorage=makeStore(),events={},intervals=[],timeouts=[],jobs=[],notifications=[];",
 "function makeStore(){const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),m}}",
 "class FakeDate extends globalThis.Date{static now(){return fakeNow}} const Date=FakeDate;",
@@ -28,7 +28,7 @@ const pre=[
 "const window={addEventListener:(k,f)=>events[k]=f,removeEventListener(){}};",
 "const navigator={locks:{query:async()=>({held:other?[{name:'mq:active-game:316'}]:[]})}};",
 "const mqSync={pending:0,revision:0},MQ_VERSION='3.26.1',ID='panel',DATA={catalog:[]};",
-"const wildSpeciesName=id=>'精灵'+id,ugName=m=>'精灵'+m.id,list=v=>Array.isArray(v)?v:[],mqFriends=()=>[],mqFriendStorage='pokecatch-cloud-friends',worldSnapshot=()=>null,hash=x=>{let h=2166136261;for(const c of x)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0};",
+"const wildSpeciesName=id=>'精灵'+id,ugName=m=>'精灵'+m.id,list=v=>Array.isArray(v)?v:[],mqFriends=()=>friendRoster,mqReadKept=()=>{friendReads++;if(keptRoster!==null)friendRoster=keptRoster},mqFriendStorage='pokecatch-cloud-friends',worldSnapshot=()=>null,hash=x=>{let h=2166136261;for(const c of x)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0};",
 "function readSave(raw){const s=JSON.parse(raw);if(!s||!s.mons)throw Error('invalid');return s}",
 "const mqTrainerKey=s=>JSON.stringify([s.trainer.id,s.trainer.since]),mqCloudOwner=()=>localStorage.getItem('account')||'';",
 "function gameSources(){return gameSource?[gameSource]:[]}",
@@ -45,7 +45,7 @@ const post=[
 "async function advance(ms=1000){fakeNow+=ms;for(const x of intervals)await x();await Promise.resolve();await Promise.resolve();while(notifications.length)notifications.shift()();}",
 "async function finish(j,ev){j.callback(result(j,ev));await Promise.resolve();await Promise.resolve();while(notifications.length)notifications.shift()();}",
 "async function drain(){while(timeouts.length)timeouts.shift()();await Promise.resolve();await Promise.resolve()}",
-"return {mount,newSave,advance,finish,drain,locations,jobs,localStorage,sessionStorage,mqSync,setState:v=>state=v,setOther:v=>other=v,setSource:v=>gameSource=v,now:()=>fakeNow,pending:mqPendingForecast};"
+"return {mount,newSave,advance,finish,drain,locations,jobs,localStorage,sessionStorage,mqSync,setState:v=>state=v,setOther:v=>other=v,setSource:v=>gameSource=v,setFriends:v=>friendRoster=v,setKept:v=>keptRoster=v,friendReads:()=>friendReads,now:()=>fakeNow,pending:mqPendingForecast};"
 ].join('\n');
 const make=()=>new Function(pre+'\n'+controller+'\n'+post)();
 const step=async(t,n=4)=>{for(let i=0;i<n;i++)await t.advance()};
@@ -84,6 +84,39 @@ daily.localStorage.setItem('pokecatch.dayfile',JSON.stringify({v:1,day:'2026-12-
   check('助战地下通道结算保留积分',F.under(loan)===true&&S.fl.under.friend===1&&F.total(F.friendOf('friend'))===3);
   check('助战团战结算保留积分',F.raid(['friend'])===true&&S.fl.raid===1&&F.total(F.friendOf('friend'))===4);
   check('不存在好友不会虚增积分',F.point('unknown')===false&&saves===4);
+}
+
+
+/* A collapsed login screen hydrates the loan roster and renders the cached
+   result on its first mount, with no click or additional simulation. */
+const friend=[{uid:'friend',status:'accepted',since:1,lend:[{u:'loan',id:637,level:100}]}];
+const loanSave=make();loanSave.newSave();let loanRaw=JSON.parse(loanSave.localStorage.getItem('gachamon-save-v1'));loanRaw.eventTeams={zone:['a','f:friend:loan']};loanRaw=JSON.stringify(loanRaw);
+loanSave.localStorage.setItem('gachamon-save-v1',loanRaw);loanSave.localStorage.setItem('account','same');loanSave.setFriends(friend);
+let loanPanel=loanSave.mount();loanPanel.button.click();await step(loanSave,4);check('助战预测成功启动',loanSave.jobs.length===1);await loanSave.finish(loanSave.jobs[0]);
+const loanRecord=loanSave.localStorage.getItem(ck);check('助战预测结果已缓存',!!loanRecord);
+function reopenLoan(){const r=make();r.localStorage.setItem('account','same');r.localStorage.setItem('gachamon-save-v1',loanRaw);r.localStorage.setItem(ck,loanRecord);return r;}
+let fresh=reopenLoan();fresh.setKept(friend);let fp=fresh.mount();check('折叠首页首帧先读取好友快照并显示倒计时',fresh.friendReads()>0&&fp.ui.sidebar().includes('精灵150')&&fp.ui.sidebar().includes('还剩')&&fresh.jobs.length===0);
+const first=fp.ui.sidebar();await step(fresh,5);check('无需展开面板，倒计时持续递减',fp.ui.sidebar()!==first&&fp.ui.sidebar().includes('精灵150')&&fresh.jobs.length===0);
+fresh=reopenLoan();fp=fresh.mount();check('好友快照暂未加载时恢复同一存档已算结果',fp.ui.sidebar().includes('精灵150')&&fresh.jobs.length===0);
+fresh.setFriends([{...friend[0],pts:10}]);fp.ui.refresh();check('已确认的好友数据发生变更不显示旧结果',!fp.ui.sidebar().includes('精灵150'));
+fresh=reopenLoan();fp=fresh.mount();fp.button.click();await step(fresh,4);check('显示回退不允许新计算复用不完整输入的旧缓存',fresh.jobs.length===1);
+fresh=reopenLoan();fresh.mqSync.pending=1;fp=fresh.mount();check('同一存档同步等待期间仍显示已算倒计时',fp.ui.sidebar().includes('精灵150')&&fresh.jobs.length===0);
+fresh.newSave(fresh.now()+10);fp.ui.refresh();check('同步产生新存档立即撤下旧倒计时',!fp.ui.sidebar().includes('精灵150'));
+fresh=reopenLoan();fresh.localStorage.setItem('account','another');fp=fresh.mount();check('不同账号不显示旧预测',!fp.ui.sidebar().includes('精灵150'));
+fresh=reopenLoan();fresh.setSource(['app.deadbeef.js','https://pokecatch-online.app/bundle/app.deadbeef.js']);fp=fresh.mount();check('游戏引擎改变不显示旧预测',!fp.ui.sidebar().includes('精灵150'));
+fresh=reopenLoan();fresh.localStorage.setItem('pokecatch.dayfile',JSON.stringify({day:'new'}));fp=fresh.mount();check('活动快照改变不显示旧预测',!fp.ui.sidebar().includes('精灵150'));
+
+
+/* The actual folded-tab renderer keeps the reward and green vertical countdown
+   in separate spans, including freshly restored results. */
+{
+  const start=source.indexOf('    function updateTab(){'),end=source.indexOf('    function refresh(force=false){',start);
+  const clockStart=source.indexOf('function returnLeft(plan,now)'),clockEnd=source.indexOf('// Offline forecast controller',clockStart);
+  const left=new Function(source.slice(clockStart,clockEnd)+';return returnLeft;')();
+  const tab={style:{},dataset:{},children:[],setAttribute(k,v){this[k]=v},replaceChildren(...x){this.children=x}};
+  const offlineUI={sidebar:()=> '★ 灵兽雷电云 · '+left({at:60000,deadline:Infinity},34000)};
+  new Function('tab','offlineUI','result','el','panel','drag',source.slice(start,end)+';updateTab();')(tab,offlineUI,{shiny:{}},(tag,text,css)=>({tag,text,css}),{dataset:{megaCollapsed:'false'}},false);
+  check('首页折叠条竖版主题绿倒计时格式',tab.style.writingMode==='vertical-rl'&&tab.children[0].text==='★ 灵兽雷电云 · '&&tab.children[1].text==='00:00:26后可上线'&&tab.children[1].css.includes('#126d67'));
 }
 
 for(const name of checks)console.log('PASS',name);
