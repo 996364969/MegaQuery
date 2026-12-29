@@ -3758,18 +3758,778 @@ async function readOfflineCore(url,signal){
   if(!src||src.length>12000000)throw Error('游戏引擎内容异常');
   return src;
 }
-function compileOfflineWorker(src){
-  const m=/\b([A-Za-z_$][\w$]*)=new Proxy\(Object\.create\(null\),\{get:/.exec(src);
-  if(!m)throw Error('未识别游戏模块入口');
-  const name=m[1],marker=new RegExp('\\b'+name.replace(/[$]/g,'\\function compileUGWorker(src){')+'\\.Music\\s*=');
-  const end=marker.exec(src)?.index;
-  if(!end||end<m.index||!src.slice(m.index,end).includes(name+'.Underground='))throw Error('未识别游戏逻辑模块边界');
-  const head=src.slice(0,end).trimEnd();
-  if(!head.endsWith(','))throw Error('游戏逻辑模块边界异常');
-  const captured=head.slice(0,-1).replace(m[0],name+'=__pccEnv.ns='+m[0].slice(name.length+1));
-  const code='function('+UG_ENV_NAMES.join(',')+',__pccEnv){\n'+captured+';})();\n}';
-  return '('+undergroundWorker.toString()+')('+code+','+JSON.stringify(UG_ENV_NAMES)+');';
+function compileOfflineWorker(bundle){
+ const m=/\b([A-Za-z_$][\w$]*)=new Proxy\(Object\.create\(null\),\{get:/.exec(bundle);
+ if(!m)throw Error('未识别游戏模块入口');
+ const modEsc=m[1].replace(/[$]/g,'\\$&');
+ const marker=new RegExp('\\b'+modEsc+'\\.Music\\s*=');
+ const end=marker.exec(bundle)?.index;
+ if(!end||end<m.index||!bundle.slice(m.index,end).includes(m[1]+'.Underground='))throw Error('未识别可独立加载的地下通道模块');
+ const prior=bundle.slice(0,end).trimEnd();
+ if(!prior.endsWith(','))throw Error('无法安全定位逻辑模块边界');
+ const head=prior.slice(0,-1).replace(m[0],m[1]+'=capturedGame='+m[0].slice(m[1].length+1));
+ const lcRe=/\b([A-Za-z_$][\w$]*)=\(\)=>([A-Za-z_$][\w$]*)\.STORY\.levelCap\(([A-Za-z_$][\w$]*)\.adv\)/;
+ const patchedHead=head.replace(lcRe,'$1=()=>globalThis.__pcLevelCap?globalThis.__pcLevelCap($2.STORY,$3.adv):$2.STORY.levelCap($3.adv)');
+ const version=/title:\s*["']([^"']*?v(\d+\.\d+\.\d+))/.exec(bundle)?.[2]||'未识别';
+ return '('+exactWorker.toString().replace('/* PC_OFFICIAL_CODE */',()=>patchedHead+';})();').replace('"/* PC_BUILD_VERSION */"',()=>JSON.stringify(version))+')()';
 }
+function exactWorker(){
+ const host=globalThis;
+ const originalVersion="/* PC_BUILD_VERSION */";
+ // Worker has no live DOM or game storage. Explicitly disable network-only APIs there too.
+ for(const k of ['fetch','XMLHttpRequest','WebSocket','EventSource','WebTransport','BroadcastChannel','indexedDB','caches','importScripts','Worker','SharedWorker'])try{Object.defineProperty(host,k,{value:undefined,configurable:true,writable:false})}catch{}
+ let G, capturedGame, currentRaw, byUid=new Map(), token=0;
+ const mem=new Map(), storage={getItem:k=>mem.has(String(k))?mem.get(String(k)):null,setItem:(k,v)=>mem.set(String(k),String(v)),removeItem:k=>mem.delete(String(k)),clear:()=>mem.clear(),key:i=>[...mem.keys()][i]??null,get length(){return mem.size}};
+ let virtualBattleTime=0,virtualDateNow=null;const RealDate=Date,sleep=(fn,ms,...args)=>{Promise.resolve().then(()=>fn(...args));return 0},now=()=>RealDate.now();
+ class MockDate extends RealDate{constructor(...args){if(!args.length&&virtualDateNow!=null)super(virtualDateNow);else super(...args)}static now(){return virtualDateNow!=null?virtualDateNow:RealDate.now()}}
+ const noop=()=>{}, offline=()=>Promise.reject(Error('离线模拟禁止网络'));
+ // Game initialization requires some UI-shaped values; they are inert and do not refer to a real page.
+ const dummy=new Proxy(function(){return dummy},{get(_,p){if(p==='then')return undefined;if(p===Symbol.toPrimitive)return ()=>'';if(p===Symbol.iterator)return function*(){};if(p==='length')return 0;if(p==='hidden'||p==='prerendering')return false;if(p==='querySelector'||p==='getElementById')return ()=>null;if(p==='querySelectorAll'||p==='getElementsByClassName'||p==='getElementsByTagName')return ()=>[];return dummy},apply(){return dummy},construct(){return dummy},set(){return true}});
+ class MockNode{}
+ class MockEvent{constructor(type,opts){this.type=type;this.detail=opts?.detail}}
+ const sandbox={Date:MockDate,setTimeout:(cb,ms,...args)=>{if(typeof cb==='function'&&!ms)return sleep(cb,0,...args);return 0},setInterval:()=>0,clearTimeout:noop,clearInterval:noop,requestAnimationFrame:()=>0,cancelAnimationFrame:noop,
+   performance:{now:()=>now()+virtualBattleTime},document:dummy,CustomEvent:MockEvent,localStorage:storage,sessionStorage:storage,location:{href:'https://pokecatch-online.app/',origin:'https://pokecatch-online.app',hostname:'pokecatch-online.app',protocol:'https:',pathname:'/',search:'',hash:''},navigator:{onLine:false,userAgent:'offline simulation',language:'fr',languages:['fr']},history:dummy,
+   fetch:offline,XMLHttpRequest:class{constructor(){throw Error('离线')}},WebSocket:class{constructor(){throw Error('离线')}},EventSource:undefined,addEventListener:noop,removeEventListener:noop,dispatchEvent:()=>true,Node:MockNode,Element:MockNode,HTMLElement:MockNode,MutationObserver:MockNode,ResizeObserver:MockNode,IntersectionObserver:MockNode,Image:MockNode,Audio:MockNode,
+   BroadcastChannel:class{postMessage(){} close(){} addEventListener(){}},indexedDB:undefined,caches:undefined,importScripts:()=>{throw Error('离线')},Worker:undefined,SharedWorker:undefined,postMessage:noop,close:noop,open:noop,matchMedia:()=>({matches:false,addEventListener:noop}),getComputedStyle:()=>dummy,
+   console:{log:noop,info:noop,warn:noop,error:noop,debug:noop},LANG_PICK:{pref:'fr',lang:'fr'},LANG_FILES:{fr:[],en:[]},LANG_LOAD:noop,BUILD:'offline-verify',CDN:'',SW_REG:null,BOOT_FAIL:noop,Theme:{pref:'auto',resolved:'light',set:noop}};
+ let pcLcCache=null;
+ sandbox.__pcLevelCap=(story,adv)=>{
+  const b=adv?.badges,r=story?.REGIONS;
+  if(!adv||!Array.isArray(b)||!Array.isArray(r))return story.levelCap(adv);
+  if(pcLcCache&&pcLcCache.story===story&&pcLcCache.adv===adv&&pcLcCache.unlocked===adv.unlocked&&pcLcCache.blen===b.length)return pcLcCache.val;
+  const val=story.levelCap(adv);
+  pcLcCache={story,adv,unlocked:adv.unlocked,blen:b.length,val};
+  return val;
+ };
+ const globals=new Proxy(sandbox,{get(t,k){return k in t?t[k]:host[k]},set(t,k,v){t[k]=v;return true},has(t,k){return k in t}});
+ sandbox.window=globals;sandbox.self=globals;sandbox.globalThis=globals;
+ function boot(){
+  // The source is from the game bundle, truncated before UI, evaluated in the isolated worker.
+  const globalThis=globals,window=globals,self=globals,document=dummy,Date=MockDate,localStorage=storage,sessionStorage=storage,location=sandbox.location,navigator=sandbox.navigator,history=dummy,
+  fetch=offline,XMLHttpRequest=sandbox.XMLHttpRequest,WebSocket=sandbox.WebSocket,EventSource=undefined,Worker=undefined,SharedWorker=undefined,importScripts=sandbox.importScripts,postMessage=noop,close=noop,
+  setTimeout=sandbox.setTimeout,setInterval=sandbox.setInterval,clearTimeout=noop,clearInterval=noop,requestAnimationFrame=sandbox.requestAnimationFrame,cancelAnimationFrame=noop,performance=sandbox.performance,
+  Node=MockNode,Element=MockNode,HTMLElement=MockNode,Image=MockNode,Audio=MockNode,BroadcastChannel=sandbox.BroadcastChannel,MutationObserver=MockNode,ResizeObserver=MockNode,IntersectionObserver=MockNode,
+  addEventListener=noop,removeEventListener=noop,dispatchEvent=noop,CustomEvent=MockEvent,matchMedia=sandbox.matchMedia,console=sandbox.console,
+  LANG_PICK=sandbox.LANG_PICK,LANG_FILES=sandbox.LANG_FILES,LANG_LOAD=noop,BUILD=sandbox.BUILD,CDN='',SW_REG=null,BOOT_FAIL=noop,Theme=sandbox.Theme;
+  /* PC_OFFICIAL_CODE */
+  if(capturedGame&&!capturedGame.Cloud){
+   const offlineResp=()=>Promise.resolve({data:null,error:'offline'});
+   capturedGame.Cloud={
+    user:null,hold:false,eggServer:false,
+    touch:noop,rush:noop,prize:noop,pushNow:()=>Promise.resolve(false),
+    friends:{list:[]},
+    raids:{days:offlineResp,reroll:offlineResp,submitMany:offlineResp,board:offlineResp,zoneSubmit:offlineResp,zoneBoard:offlineResp}
+   };
+  }
+  if(capturedGame&&!capturedGame.UI){
+   capturedGame.UI={fmt:n=>String(n??''),esc:s=>String(s??''),regName:r=>String(r??''),itemName:k=>String(k??''),monSrc:()=>'',itemSrc:()=>'',toast:noop};
+  }
+  if(capturedGame&&!capturedGame.FriendLend){
+   const isCopy=u=>String(u).startsWith('f:');
+   const ensureFl=()=>{
+    const S=capturedGame.Game?.S;if(!S)return null;
+    if(!S.fl||typeof S.fl!=='object')S.fl={};
+    S.fl.fp||={};S.fl.steps||={};S.fl.copies||={};S.fl.used||={};S.fl.under||={};
+    return S.fl;
+   };
+   const take=m=>{
+    if(!m?.lent)return false;
+    const fl=ensureFl();if(!fl)return false;
+    fl.used[m.uid]=1;
+    for(const b of Object.values(capturedGame.Game?.S?.eventTeams||{})){
+     if(Array.isArray(b)){const idx=b.indexOf(m.uid);if(idx>=0)b.splice(idx,1)}
+    }
+    return true;
+   };
+   capturedGame.FriendLend={
+    isCopy,
+    mon:u=>capturedGame.Game?.S?.mons?.find(m=>String(m.uid)===String(u))||capturedGame.Game?.S?.fl?.copies?.[u]||null,
+    keep:noop,raid:noop,away:noop,under:noop,take,
+    step:(key,team)=>{
+     const fl=ensureFl();if(!fl||fl.steps[key])return false;
+     const G0=capturedGame.Game;
+     const found=(team||[]).map(v=>typeof v==='string'?G0?.getMon?.(v):v).find(v=>v?.lent&&!fl.used[v.uid]);
+     if(!found)return false;
+     fl.steps[key]=1;return take(found);
+    },
+    lock:()=>null,hereLock:()=>null,lootBonus:m=>m?.lent?(+m.fb||0):0,use:()=>false,lent:()=>[]
+   };
+  }
+  return capturedGame;
+ }
+ function load(raw){
+   pcLcCache=null;
+   currentRaw=typeof raw==='string'?raw:JSON.stringify(raw);mem.clear();
+   // Raw game export is written only into this private Map.
+   mem.set('gachamon-save-v1',currentRaw);
+   if(!G)G=boot();
+   if(!G?.Game?.load||!G.Underground?.simulate)throw Error('游戏地下引擎未加载');
+   G.Game.load();
+   if(!G.Game.S?.mons?.length)throw Error('原始引擎未正确加载存档');
+   byUid=new Map(G.Game.S.mons.map(m=>[String(m.uid),m]));
+   return {version:originalVersion,mons:G.Game.S.mons.length};
+ }
+ async function measure(req){
+  const U=G.Underground,C=G.CONFIG.UNDERGROUND,game=G.Game;
+  const lentMap=new Map();
+  if(Array.isArray(req.lentMons)&&req.lentMons.length){
+   game.S.fl=game.S.fl||{};game.S.fl.copies={...(game.S.fl.copies||{})};
+   for(const lm of req.lentMons){
+    if(!lm||!lm.uid)continue;
+    const copy={uid:String(lm.uid),id:+lm.id,level:Math.min(100,Math.max(1,Math.floor(+lm.level||1))),xp:0,rank:Math.max(0,Math.min(5,+lm.rank||0)),shiny:!!lm.shiny,...(lm.shiny&&lm.sb!=null&&lm.sb>=0?{sb:Math.min(20,Math.floor(+lm.sb))}:{}),...(lm.taste?{taste:lm.taste}:{}),lent:lm.lent,fb:+lm.fb||0};
+    lentMap.set(copy.uid,copy);game.S.fl.copies[copy.uid]=copy;
+   }
+  }
+  const team=req.uids.map((uid,i)=>{const key=String(uid),p=byUid.get(key)||lentMap.get(key);if(!p)throw Error('存档没有指定成员');const v=JSON.parse(JSON.stringify(p));if(!v.lent){if(Number.isFinite(req.levels?.[i]))v.level=req.levels[i];if(Number.isFinite(req.ranks?.[i]))v.rank=req.ranks[i];if(req.unban)delete v.ban;}return v});
+  const fb=Math.min(0.5,Math.max(0,+req.fb||0,...team.map(m=>+m.fb||0)));
+  const theme=U.themeOf(req.key);if(!theme||theme.key!==req.key)throw Error('洞窟主题不存在');
+  G.DAYTIME?.force?.(req.night?'night':'day');
+  const extraLoot={},valuable=[];
+  let sum=0,seconds=0,draws=0,toGoal=0,loot=Array(8).fill(0);const floors=[],stops=new Map();const goal=req.goal||150;
+  let runs=req.fixedRunN?1:Math.max(1,Math.min(1000,req.N||20));const from=req.from||1;
+  for(let i=0;i<runs;i++){
+    const simSeed=req.fixedRunN?Number(req.seed):(req.seedPrefix?(req.seedPrefix+'.'+i):String((req.seed??61931735)+i));
+    const r=await U.simulate(JSON.parse(JSON.stringify(team)),theme,from,simSeed);
+    if(!Number.isFinite(r?.floors)||!Array.isArray(r.loot))throw Error('原始引擎结算结构变化');
+    const q=U.lootSum({res:r},r.floors,r.loot);
+    const f=r.floors; floors.push(f);sum+=f;
+    if(f>=goal&&goal>=from)toGoal+=(Number(r.at?.[goal-1]??0)+1)*(C.STEP_MS||2800)/1000;
+    if(f<C.FLOORS){const k=(f+1)+' 层'+(r.lost==='guard'?'守卫':'野怪');stops.set(k,(stops.get(k)||0)+1)}
+    const bonus=(C.LOOT_MULT||1)*(C.START_BONUS?.[from]||1),walls=Math.max(0,f-from+1),guards=Math.max(0,Math.floor(f/C.GUARD_EVERY)-Math.floor((from-1)/C.GUARD_EVERY));
+    draws+=(walls*(C.LOOT.WALL_ROLLS||2)+guards*(C.LOOT.GUARD_ROLLS||2))*Math.min(2,bonus);
+    seconds+=(Number(r.end??r.at?.at(-1)??r.steps)+1)*(C.STEP_MS||2800)/1000;
+    loot[0]+=q.money||0;loot[1]+=q.shards||0;loot[2]+=q.items?.['rare-candy']||0;
+    for(let j=0;j<5;j++)loot[3+j]+=q.geodes?.[j]||0;
+    const add=(key,n)=>{if(n>0)extraLoot[key]=(extraLoot[key]||0)+n};
+    add('fossil',q.fossils?.length);
+    for(const [id,n] of Object.entries(q.items||{}))if(id!=='rare-candy')add(id,n);
+    for(const p of q.plates||[]){
+     if(game.S.under?.plates?.[p.type]||game.owns?.(G.FORMS?.plateForm?.(p.type)))loot[3+p.t]++;
+     else add('plate:'+p.type,1)
+    }
+    if(runs===1)r.loot.slice(0,f).forEach((items,index)=>{for(const v of items)if(v.k==='geode'&&v.t>=3)valuable.push([v.t,index+1])});
+    if(!req.batch&&(i%5===4||i===runs-1))host.postMessage({type:'progress',token:req.token,done:i+1,total:runs});
+  }
+  if(fb>0){
+   loot[0]*=(1+fb);loot[1]*=(1+fb);loot[2]*=(1+fb);
+   for(const k of Object.keys(extraLoot))if(k!=='fossil'&&!k.startsWith('plate:'))extraLoot[k]*=(1+fb);
+  }
+  floors.sort((a,b)=>a-b);const q=p=>floors[Math.floor((runs-1)*p)],wins=floors.filter(f=>f>=goal&&goal>=from).length;
+  return {N:runs,mean:sum/runs,median:q(.5),lo:q(.1),hi:q(.9),min:q(0),max:q(1),rate:wins/runs,wins,from,cleared:sum/runs-from+1,seconds:seconds/runs,rewards:loot.map(n=>n/runs),fb,extraLoot:Object.fromEntries(Object.entries(extraLoot).map(([k,v])=>[k,v/runs])),valuable,sampleFloors:floors,draws:draws/runs,toGoal:wins?toGoal/wins:null,hard:[...stops].sort((a,b)=>b[1]-a[1]).slice(0,3),points:[...new Set([goal,100,125,150,175,200,250,300,350,400,500,750,1000])].sort((a,b)=>a-b).filter(f=>f>=from&&(f<=q(1)+25||f===goal)).map(f=>[f,floors.filter(x=>x>=f).length/runs])};
+ }
+// Only for planned battles. Move selected residents to the worker's private state;
+// return an entire expedition slot together, without granting its loot or altering real storage.
+function restoreTrainingMembers(s,uids){
+ const want=new Set(uids.map(String)),returned=new Map();
+ const put=m=>{if(m&&m.uid!=null&&!m.lent&&!String(m.uid).startsWith('f:'))returned.set(String(m.uid),m)};
+ if(Array.isArray(s.under?.slots)){
+  s.under.slots=s.under.slots.filter(slot=>{
+   const ms=slot?.mons||[];
+   if(!ms.some(m=>m?.uid!=null&&want.has(String(m.uid))))return true;
+   for(const m of ms)put(m);
+   return false;
+  });
+ }
+ if(Array.isArray(s.pension?.mons)){
+  s.pension.mons=s.pension.mons.filter(x=>{
+   if(x?.mon?.uid==null||!want.has(String(x.mon.uid)))return true;
+   put(x.mon);return false;
+  });
+ }
+ if(returned.size){
+  s.mons=s.mons.filter(m=>!returned.has(String(m.uid)));
+  s.mons.push(...returned.values());
+ }
+ return [...returned.keys()];
+}
+
+// Projected legendary challenge on a private game state; the live save is never written.
+async function measureLegend(req){
+ const A=G.Adventure,L=G.LegendZones,Game=G.Game, C=G.CONFIG;
+ const zoneId=req.zoneId??L?.zoneOf?.(req.id)?.id??req.id;
+ if(!A?.startZone||!A?.step||!L?.get||!L.get(zoneId))throw Error('当前引擎不支持这个神兽挑战');
+ const keep={eliteOpen:L.eliteOpen,eliteCan:L.eliteCan,chromaStage:L.chromaStage,shut:L.shut,state:L.state,eliteFoe:L.eliteFoe};
+ const nativeRandom=Math.random;
+ const count=Math.max(1,Math.min(300,Math.floor(req.N||30))),tier=req.tier==null?6:+req.tier;let n=0,wins=0,stepsTotal=0,training=[];
+ const baseRaw=currentRaw;
+ const clonePlain=v=>v==null?v:typeof structuredClone==='function'?structuredClone(v):JSON.parse(JSON.stringify(v));
+ if(!Array.isArray(req.team)||req.team.length!==6||new Set(req.team.map(m=>m.uid)).size!==6)throw Error('需要六个不同的个体');
+ try{
+  if(typeof Game.sandbox==='function'&&typeof Game.freshState==='function'){
+   load(baseRaw);
+   const baseS=Game.S,zone=L.get(zoneId),uids=req.team.map(p=>String(p.uid));
+   const lentCopies={...(baseS.fl?.copies||{})};
+   if(Array.isArray(req.lentMons)&&req.lentMons.length){
+    for(const lm of req.lentMons){
+     if(!lm?.uid)continue;
+     const uid=String(lm.uid);
+     lentCopies[uid]={uid,id:+lm.id,level:Math.min(100,Math.max(1,Math.floor(+lm.level||1))),xp:0,rank:Math.max(0,Math.min(5,+lm.rank||0)),shiny:!!lm.shiny,...(lm.shiny&&lm.sb!=null&&lm.sb>=0?{sb:Math.min(20,Math.floor(+lm.sb))}:{}),...(lm.taste?{taste:lm.taste}:{}),lent:lm.lent,fb:+lm.fb||0};
+    }
+   }
+   const sourceByUid=new Map();
+   for(const m of baseS.mons||[])if(m?.uid!=null)sourceByUid.set(String(m.uid),m);
+   if(req.futureRoster===true){
+    for(const sl of baseS.under?.slots||[])for(const m of sl?.mons||[])if(m?.uid!=null&&!m.lent&&!String(m.uid).startsWith('f:'))sourceByUid.set(String(m.uid),m);
+    for(const pm of baseS.pension?.mons||[])if(pm?.mon?.uid!=null&&!pm.mon.lent&&!String(pm.mon.uid).startsWith('f:'))sourceByUid.set(String(pm.mon.uid),pm.mon);
+   }
+   const teamTemplates=[],teamLentTemplates={};
+   for(const p of req.team){
+    const uid=String(p.uid),m=sourceByUid.get(uid)||lentCopies[uid];if(!m)throw Error('存档缺少指定成员 '+p.uid);
+    const oldRank=+m.rank||0,oldLevel=+m.level||1,rank=m.lent?oldRank:Math.max(oldRank,Math.min(5,+p.rank||0)),level=m.lent?oldLevel:Math.max(oldLevel,Math.min(100,+p.level||100));
+    let xp=0;const byRank=[];
+    if(!m.lent&&Game.xpForNext&&level===100){
+     for(let r=oldRank;r<=rank;r++){
+      const mon={...m,rank:r};let subtotal=0;const first=r===oldRank?oldLevel:5;
+      for(let lv=first;lv<100;lv++)subtotal+=Game.xpForNext(lv,mon);
+      if(r===oldRank&&oldLevel<100)subtotal=Math.max(0,subtotal-(+m.xp||0));
+      xp+=subtotal;byRank.push({rank:r,xp:subtotal});
+     }
+    }
+    training.push({uid:p.uid,rank,level,from:oldRank,levelFrom:oldLevel,xp,byRank});
+    const copy=clonePlain(m);
+    if(!copy.lent){copy.rank=rank;copy.level=level;if(req.unban)delete copy.ban;teamTemplates.push(copy)}
+    else teamLentTemplates[uid]=copy;
+   }
+   const eliteKeys=[...new Set([zoneId,req.id,zone?.slot,zone?.chromaOf].filter(k=>k!=null))];
+   const baseElite={},baseDex={};
+   for(const k of eliteKeys){
+    if(baseS.elite?.[k])baseElite[k]=clonePlain(baseS.elite[k]);
+    if(baseS.dex?.[k])baseDex[k]=clonePlain(baseS.dex[k]);
+   }
+   if(zone?.mega){
+    const rec=baseElite[zoneId]=baseElite[zoneId]||{};
+    if(tier>=1&&tier<=6){rec.mc=rec.mc||{};rec.mc.caught=true;}
+    else if(tier===0){if(rec.mc)delete rec.mc.caught;if(rec.got?.[1]==='capture')delete rec.got[1];}
+   }
+   const baseAdv=clonePlain(baseS.adv),baseMega=clonePlain(baseS.mega),baseLink=clonePlain(baseS.link),baseItems=clonePlain(baseS.items);
+   const baseTrainer=baseS.trainer?{...baseS.trainer}:null;
+   const baseEventTeams={['zone:'+req.id]:uids.slice(),['zone:'+zoneId]:uids.slice()};
+   if(zone?.slot!=null&&zone.slot!==req.id)baseEventTeams['zone:'+zone.slot]=uids.slice();
+   const baseFl=clonePlain({...(baseS.fl||{}),copies:{...(baseS.fl?.copies||{}),...teamLentTemplates}});
+   Object.assign(L,{eliteOpen:()=>true,eliteCan:()=>true,chromaStage:()=>2,shut:()=>false,state:z=>z?.id===zoneId?'done':keep.state(z),eliteFoe:z=>z?.id===zoneId?+req.id:keep.eliteFoe(z)});
+   G.DAYTIME?.force?.(req.night?'night':'day');
+   const startTier=zone?.mega&&tier===0?7:tier;
+   for(let i=0;i<count;i++){
+    const st=Game.freshState();
+    st.mons=teamTemplates.map(clonePlain);st.team=uids.slice();st.autoSwitch=baseS.autoSwitch;st.buffs={};
+    if(baseTrainer)st.trainer={...baseTrainer};
+    st.dex=clonePlain(baseDex);st.adv=clonePlain(baseAdv);st.elite=clonePlain(baseElite);
+    st.mega=clonePlain(baseMega);st.link=clonePlain(baseLink);st.items=clonePlain(baseItems);
+    st.eventTeams=clonePlain(baseEventTeams);st.fl=clonePlain(baseFl);
+    let seed=(Number(req.seed||191717)+Math.imul(i,982451653))|0;
+    Math.random=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/4294967296};
+    const started=Date.now();Game.setClock?.(started);
+    let finished=false,victory=false,seen=false,steps=0;
+    Game.sandbox(st,()=>{
+     if(!A.startZone(zoneId,startTier))throw Error('原版引擎无法开启该预演挑战');
+     for(;steps<500;steps++){
+      const dt=C.ACTION_MS||1000;virtualBattleTime+=dt;Game.setClock?.(started+(steps+1)*dt);A.addTime?.(dt);
+      const events=A.step()||[];
+      for(const e of events){
+       if(e.type==='battleStart'&&e.kind==='static'){
+        if(+e.enemy?.id!==+req.id)throw Error('原版首领形态与指定目标不一致');
+        if(tier===6&&!e.enemy?.shiny)throw Error('原版引擎未生成闪光首领');
+        if(!Array.isArray(e.allies)||e.allies.length!==6||e.allies.some(uid=>!uids.includes(String(uid))))throw Error('原版引擎实际出战成员与指定六人不符，请检查队伍限制');
+        seen=true;
+       }
+       if(seen&&(e.type==='enemyKo'||e.type==='eliteWin')){victory=true;finished=true}
+       else if(seen&&['zoneLoop','zoneDone','legendFled','eliteDone'].includes(e.type))finished=true;
+      }
+      if(finished)break;
+     }
+    });
+    if(!seen||!finished)throw Error('原版战斗未完整结算，不能给出胜率');
+    n++;wins+=victory?1:0;stepsTotal+=steps+1;
+    Game.setClock?.(null);
+    if((i+1)%5===0||i+1===count){host.postMessage({type:'progress',token:req.token,done:i+1,total:count});await Promise.resolve()}
+   }
+  }else{
+   for(let i=0;i<count;i++){
+    load(baseRaw);
+    const s=Game.S,zone=L.get(zoneId);s.buffs={};
+    if(zone?.mega){
+     s.elite=s.elite||{};
+     const rec=s.elite[zoneId]=s.elite[zoneId]||{};
+     if(tier>=1&&tier<=6){rec.mc=rec.mc||{};rec.mc.caught=true;}
+     else if(tier===0){if(rec.mc)delete rec.mc.caught;if(rec.got?.[1]==='capture')delete rec.got[1];}
+    }
+    Object.assign(L,{eliteOpen:()=>true,eliteCan:()=>true,chromaStage:()=>2,shut:()=>false,state:z=>z?.id===zoneId?'done':keep.state(z),eliteFoe:z=>z?.id===zoneId?+req.id:keep.eliteFoe(z)});
+    const uids=req.team.map(p=>String(p.uid));
+    if(req.futureRoster===true)restoreTrainingMembers(s,uids);
+    if(Array.isArray(req.lentMons)&&req.lentMons.length){
+     s.fl=s.fl||{};s.fl.copies={...(s.fl.copies||{})};
+     for(const lm of req.lentMons){
+      if(!lm||!lm.uid)continue;
+      const uid=String(lm.uid);
+      s.fl.copies[uid]={uid,id:+lm.id,level:Math.min(100,Math.max(1,Math.floor(+lm.level||1))),xp:0,rank:Math.max(0,Math.min(5,+lm.rank||0)),shiny:!!lm.shiny,...(lm.shiny&&lm.sb!=null&&lm.sb>=0?{sb:Math.min(20,Math.floor(+lm.sb))}:{}),...(lm.taste?{taste:lm.taste}:{}),lent:lm.lent,fb:+lm.fb||0};
+     }
+    }
+    s.eventTeams={...s.eventTeams,['zone:'+req.id]:uids.slice(),['zone:'+zoneId]:uids.slice()};
+    if(zone?.slot!=null&&zone.slot!==req.id)s.eventTeams['zone:'+zone.slot]=uids.slice();
+    const checks=[];
+    for(const p of req.team){
+     const uid=String(p.uid);
+     const m=s.mons.find(x=>String(x.uid)===uid)||s.fl?.copies?.[uid];if(!m)throw Error('存档缺少指定成员 '+p.uid);
+     const oldRank=+m.rank||0,oldLevel=+m.level||1,rank=m.lent?oldRank:Math.max(oldRank,Math.min(5,+p.rank||0)),level=m.lent?oldLevel:Math.max(oldLevel,Math.min(100,+p.level||100));
+     if(i===0){
+      let xp=0;const byRank=[];
+      if(!m.lent&&Game.xpForNext&&level===100){
+       for(let r=oldRank;r<=rank;r++){
+        const mon={...m,rank:r};let subtotal=0;const first=r===oldRank?oldLevel:5;
+        for(let lv=first;lv<100;lv++)subtotal+=Game.xpForNext(lv,mon);
+        if(r===oldRank&&oldLevel<100)subtotal=Math.max(0,subtotal-(+m.xp||0));
+        xp+=subtotal;byRank.push({rank:r,xp:subtotal});
+       }
+      }
+      checks.push({uid:p.uid,rank,level,from:oldRank,levelFrom:oldLevel,xp,byRank});
+     }
+     if(!m.lent){m.rank=rank;m.level=level;if(req.unban)delete m.ban;}
+    }
+    if(i===0)training=checks;
+    G.DAYTIME?.force?.(req.night?'night':'day');
+    let seed=(Number(req.seed||191717)+Math.imul(i,982451653))|0;
+    Math.random=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/4294967296};
+    const started=Date.now();Game.setClock?.(started);
+    const startTier=zone?.mega&&tier===0?7:tier;
+    if(!A.startZone(zoneId,startTier))throw Error('原版引擎无法开启该预演挑战');
+    let finished=false,victory=false,seen=false,steps=0;
+    for(;steps<500;steps++){
+     const dt=C.ACTION_MS||1000;virtualBattleTime+=dt;Game.setClock?.(started+(steps+1)*dt);A.addTime?.(dt);
+     const events=A.step()||[];
+     for(const e of events){
+      if(e.type==='battleStart'&&e.kind==='static'){
+       if(+e.enemy?.id!==+req.id)throw Error('原版首领形态与指定目标不一致');
+       if(tier===6&&!e.enemy?.shiny)throw Error('原版引擎未生成闪光首领');
+       if(!Array.isArray(e.allies)||e.allies.length!==6||e.allies.some(uid=>!uids.includes(String(uid))))throw Error('原版引擎实际出战成员与指定六人不符，请检查队伍限制');
+       seen=true;
+      }
+      if(seen&&(e.type==='enemyKo'||e.type==='eliteWin')){victory=true;finished=true}
+      else if(seen&&['zoneLoop','zoneDone','legendFled','eliteDone'].includes(e.type))finished=true;
+     }
+     if(finished)break;
+    }
+    if(!seen||!finished)throw Error('原版战斗未完整结算，不能给出胜率');
+    n++;wins+=victory?1:0;stepsTotal+=steps+1;
+    Game.setClock?.(null);
+    if((i+1)%5===0||i+1===count){host.postMessage({type:'progress',token:req.token,done:i+1,total:count});await Promise.resolve()}
+   }
+  }
+ }finally{Object.assign(L,keep);Math.random=nativeRandom;Game.setClock?.(null)}
+ return {wins,N:n,rate:wins/n,avgSteps:stepsTotal/n,catchRate:(tier===6||(L.get(zoneId)?.mega&&tier===0))?C.ELITE?.CHROMA?.CATCH:null,training};
+}
+
+ function pcBattleAudit(){
+ const out={species:{},moves:{},status:G.STATUS?.MOVES||{},zones:[],version:originalVersion};
+ for(const [id,s] of Object.entries(G.Game.DEX))out.species[id]={learn:(s.learnAll||[]).map(([lv,k])=>[lv,k]),stats:s.stats,types:s.types};
+ for(const [k,m] of Object.entries(G.MOVES))out.moves[k]={type:m.type,cat:m.cat,power:m.power,acc:m.acc,p:G.Game.movePower(k),hit:G.Game.moveAcc(k)/100};
+ out.zones=[...(G.LegendZones?.ZONES||[]),...(G.LegendZones?.MEGA_ZONES||[])].map(z=>({id:z.id,burst:z.burst,counter:z.counter,weather:z.weather,weatherDamage:z.weatherDamage}));
+ const ec=G.CONFIG.ELITE;out.eliteRules={adj:G.LegendZones.ELITE_ADJ,chroma:G.LegendZones.ELITE_CHROMA,over:ec.OVER,hurts:ec.HURT,resist:ec.RESIST,limit:ec.LEGENDS,hp:ec.BASE.hp,power:ec.BASE.power};
+ return out;
+}
+ async function measureOffline(req){
+  const rawStr=typeof req.raw==='string'?req.raw:JSON.stringify(req.raw);
+  const saveObj=JSON.parse(rawStr);
+  const anchorTick=Math.round(+saveObj?.lastTick||+saveObj?.updatedAt||RealDate.now());
+  const durationMs=Math.max(60000,Math.min(8*3600*1000,Math.round(+req.durationMs||8*3600*1000)));
+  const stopMode=req.stopMode==='any'||req.stopMode==='legend'?req.stopMode:'full';
+  const chunkMs=Math.max(5,Math.min(40,+req.chunkMs||15));
+  const yieldTick=()=>new Promise(r=>{if(typeof host.setTimeout==='function')host.setTimeout(r,0);else Promise.resolve().then(r)});
+  virtualDateNow=anchorTick+durationMs;
+  try{
+   mem.clear();
+   pcLcCache=null;
+   mem.set('gachamon-save-v1',rawStr);
+   if(typeof req.dayfileRaw==='string'&&req.dayfileRaw)mem.set('pokecatch.dayfile',req.dayfileRaw);
+   // Always boot a fresh realm so Adventure/Clock closures never leak across runs.
+   G=boot();
+   if(!G?.Game?.load||typeof G?.Adventure?.offline!=='function')throw Error('当前游戏引擎不支持离线模拟');
+   G.Game.load();
+   const Game=G.Game,S=Game.S;
+   if(!S)throw Error('原始引擎未正确加载存档');
+   if(Array.isArray(req.loans)&&req.loans.length){
+    if(G.Cloud?.friends)G.Cloud.friends.list=req.loans;
+    const offerMap=new Map();
+    for(const f of req.loans){
+     if(!f?.uid||!Array.isArray(f.lend))continue;
+     for(const m of f.lend){
+      if(!m?.u||!Number.isInteger(+m.id)||!(+m.level>0))continue;
+      const uid='f:'+f.uid+':'+m.u;
+      offerMap.set(uid,{uid,id:+m.id,level:Math.min(100,Math.max(1,Math.floor(+m.level))),xp:0,shiny:!!m.shiny,rank:Math.max(0,Math.min(5,+m.rank||0)),...(m.taste?{taste:m.taste}:{}),lent:{from:String(f.uid),name:String(f.name||''),u:String(m.u)}});
+     }
+    }
+    const want=new Set();
+    for(const arr of [...Object.values(S.eventTeams||{}),S.road]){
+     if(Array.isArray(arr))for(const u of arr)if(typeof u==='string'&&u.startsWith('f:'))want.add(u);
+    }
+    if(want.size){
+     S.fl=S.fl&&typeof S.fl==='object'?S.fl:{};
+     S.fl.copies=S.fl.copies&&typeof S.fl.copies==='object'?S.fl.copies:{};
+     for(const u of want)if(!S.fl.copies[u]&&offerMap.has(u))S.fl.copies[u]=offerMap.get(u);
+    }
+   }
+   S.lastTick=anchorTick;
+   const kalosUnlocked=!!G.STORY?.regionUnlocked?.('kalos',S.adv);
+   const chIdx=S.adv?.chapter;
+   const chObj=G.STORY?.CHAPTERS?.[chIdx];
+   const chapterReg=String(chObj?.reg||'kanto');
+   const leagueChs=(G.STORY?.chaptersOf?.(chapterReg)||[]).filter(i=>G.STORY?.CHAPTERS?.[i]?.league);
+   const firstLeague=leagueChs.length?Math.min(...leagueChs):Infinity;
+   const hasOutdoorWild=Array.isArray(chObj?.steps)&&chObj.steps.some(st=>st.kind==='route'&&st.wild>0&&(st.indoor!=null?!st.indoor:!(G.DAYTIME?.indoorNode?.({...st,ch:chIdx})??/cave|gym/.test(st.bg||''))));
+   const chapterRoamable=Number.isInteger(chIdx)&&chIdx<firstLeague&&hasOutdoorWild;
+   const roamBuff=S.buffs?.roam&&S.buffs.roam.until>anchorTick&&!(S.buffs.roam.side==='from'&&S.link?.side==='to')?S.buffs.roam:null;
+   const stayMin=Math.round((G.CONFIG?.ROAMING?.STAY_MIN||15)*(roamBuff?(G.CONFIG?.BUFF_BERRIES?.[roamBuff.key]?.mult||2):1));
+   const roamGroups=G.CONFIG?.ROAMING?.GROUPS||[];
+   const roamIds=[];
+   for(const grp of roamGroups){
+    if(!Array.isArray(grp.regions)||!grp.regions.includes(chapterReg))continue;
+    for(const rid of grp.ids||[]){
+     try{if(G.Roaming?.free?.(rid))roamIds.push(rid)}catch{}
+    }
+   }
+   const inFixedMode=!!(S.adv?.event?.raid||S.adv?.tower||(S.adv?.zone&&(S.adv.zone.chroma>=1||S.adv.zone.mcap||S.adv.zone.mch||!S.adv.zone.elite)));
+   const relocIds=roamIds.filter(rid=>{
+    const rec=S.roam?.at?.[rid];
+    return !rec||!Number.isFinite(+rec.until)||+rec.until<=anchorTick+durationMs;
+   });
+   const nextMoveAt=roamIds.length?Math.min(...roamIds.map(rid=>{
+    const rec=S.roam?.at?.[rid];
+    return rec&&Number.isFinite(+rec.until)?+rec.until:anchorTick;
+   })):0;
+   const roamDrift={active:!inFixedMode&&chapterRoamable&&relocIds.length>0,ids:relocIds,allIds:roamIds,reg:chapterReg,stayMin,boosted:!!roamBuff,buffUntil:roamBuff?+roamBuff.until:0,nextMoveAt,chapterRoamable,inFixedMode};
+   const eliteFreezeMs=G.CONFIG?.ELITE?.FREEZE_MS||900000;
+   const active={
+    chapter:S.adv?.chapter??null,
+    teamCount:typeof Game.teamMons==='function'?Game.teamMons().length:(S.team?.length||0),
+    raid:S.adv?.event?.raid?{id:S.adv.event.id,reg:S.adv.event.reg}:null,
+    zone:S.adv?.zone?{id:S.adv.zone.id,foe:S.adv.zone.foe??S.adv.zone.id,elite:!!S.adv.zone.elite,chroma:S.adv.zone.chroma||0,mcap:!!S.adv.zone.mcap,mch:!!S.adv.zone.mch,mega:!!G.LegendZones?.get?.(S.adv.zone.id)?.mega,riddle:!!S.adv.zone.riddle}:null,
+    league:!!S.adv?.league,
+    tower:S.adv?.tower?{kind:S.adv.tower.kind||'tower'}:null,
+    looping:Array.isArray(S.adv?.loops)&&S.adv.loops.includes(S.adv?.chapter)
+   };
+   const isLg=id=>{try{return !!Game.isLegend(id)}catch{return false}};
+   const baseOf=id=>{try{return +(G.FORMS?.baseOf?.(id)||id)}catch{return +id}};
+   const formLabel=id=>{try{return String(G.FORMS?.label?.(id)||'')}catch{return ''}};
+   const zones=[];
+   try{
+    const LZ=G.LegendZones,zs=(LZ&&LZ.ZONES)||[];
+    for(const z0 of zs){
+     let can=false,tries=0;
+     try{can=!!LZ.eliteCan(z0)}catch{}
+     try{tries=+(S.elite?.[z0.id]?.t||0)}catch{}
+     if(!can&&!tries)continue;
+     zones.push({id:z0.id,base:baseOf(z0.id),formLabel:formLabel(z0.id),zone:String(z0.zone||''),reg:String(z0.region||''),can,tries});
+    }
+    zones.sort((a,b)=>(b.can?1:0)-(a.can?1:0)||b.tries-a.tries);
+   }catch{}
+   const towerStartFloor=S.adv?.tower?(S.adv.tower.kind==='candy'?(S.candy?.run?.floor||1):(S.tower?.run?.floor||1)):0;
+   const adv=G.Adventure.offline(durationMs);
+   const events=[],recentCaps=[];
+   let prevCap=0,prevGem=0,prevFled=0,prevFull=0,towerEndAt=null,towerAt200=null,early=false,loops=0;
+   const tStart=RealDate.now();
+   let lastPost=tStart;
+   const snapEvents=()=>events.slice();
+   host.postMessage({type:'progress',token:req.token,progress:0,steps:0,battles:0,captures:0,wallMs:0,events:[]});
+   while(!adv.done&&loops<250000){
+    adv.run(sandbox.performance.now()+chunkMs);
+    loops++;
+    const sum=adv.sum||{};
+    const at=Math.round(durationMs*adv.progress);
+    if(sum.tower){
+     const tCurCleared=sum.tower.week?Math.max(0,(sum.tower.floor||1)-1):(sum.tower.ended?(sum.tower.floor||0):Math.max(0,(towerStartFloor>0?towerStartFloor-1:0)+(sum.tower.floors||0)));
+     if(sum.tower.kind!=='candy'&&towerAt200===null&&tCurCleared>=200)towerAt200=at;
+     if(sum.tower.ended&&towerEndAt===null)towerEndAt=at;
+    }
+    const cp=sum.captures||[];
+    if(cp.length>prevCap){
+     for(let i=prevCap;i<cp.length;i++){
+      const c=cp[i]||{};
+      const id=+c.id,where=String(c.where||'');
+      const isLegend=isLg(id),isRaid=/raid|boss/i.test(where),isMega=id>=70000;
+      const tag=isLegend?'legend':isRaid?'raid':isMega?'mega':(c.shiny?'shiny':'normal');
+      const rec={kind:'cap',at,id,base:baseOf(id),formLabel:formLabel(id),shiny:!!c.shiny,isNew:!!c.isNew,level:c.level??null,where,ch:c.ch??null,isLegend,isRaid,isMega,tag};
+      if(recentCaps.length<30)recentCaps.push(rec);
+      if(c.shiny||isLegend||isRaid||isMega)events.push(rec);
+     }
+     prevCap=cp.length;
+    }
+    const gms=sum.gems||[];
+    if(gms.length>prevGem){
+     for(let i=prevGem;i<gms.length;i++){
+      const g=gms[i]||{},gid=+g.id;
+      events.push({kind:'gem',at,key:String(g.key||''),shiny:!!g.shiny,id:gid,base:baseOf(gid),formLabel:formLabel(gid),tag:'gem'});
+     }
+     prevGem=gms.length;
+    }
+    const fled=+(sum.shinyFled||0);
+    if(fled>prevFled){events.push({kind:'shinyFled',at,count:fled-prevFled,tag:'warn'});prevFled=fled}
+    const full=+(sum.shinyFull||0);
+    if(full>prevFull){events.push({kind:'shinyFull',at,count:full-prevFull,tag:'warn'});prevFull=full}
+    if(stopMode==='any'&&events.some(e=>e.kind==='gem'||(e.kind==='cap'&&(e.shiny||e.isLegend||e.isRaid||e.isMega)))){early=!adv.done;break}
+    if(stopMode==='legend'&&events.some(e=>e.kind==='gem'||(e.kind==='cap'&&(e.isLegend||e.isRaid||e.isMega)))){early=!adv.done;break}
+    const nowMs=RealDate.now();
+    if(nowMs-lastPost>=180){
+     const tCur=sum.tower?{kind:sum.tower.kind||'tower',floor:sum.tower.week?Math.max(0,(sum.tower.floor||1)-1):(sum.tower.ended?(sum.tower.floor||0):Math.max(0,(towerStartFloor>0?towerStartFloor-1:0)+(sum.tower.floors||0))),floors:sum.tower.floors||0,ended:!!sum.tower.ended}:null;
+     host.postMessage({type:'progress',token:req.token,progress:adv.progress,steps:sum.steps||0,battles:sum.battles||0,captures:(sum.captures||[]).length,wallMs:nowMs-tStart,events:snapEvents(),tower:tCur});
+     lastPost=nowMs;
+     await yieldTick();
+    }
+   }
+   const finalSum=adv.sum||{};
+   return {
+    version:originalVersion,
+    anchorTick,
+    durationMs,
+    elapsedMs:Math.round(durationMs*adv.progress),
+    done:!!adv.done,
+    early,
+    stopMode,
+    kalosUnlocked,
+    roamDrift,
+    eliteFreezeMs,
+    active,
+    sum:{
+     steps:finalSum.steps||0,
+     battles:finalSum.battles||0,
+     captures:(finalSum.captures||[]).length,
+     money:finalSum.money||0,
+     items:finalSum.items||0,
+     itemList:Array.isArray(finalSum.itemList)?finalSum.itemList:[],
+     chapters:finalSum.chapters||0,
+     defeats:finalSum.defeats||0,
+     shinyFled:finalSum.shinyFled||0,
+     shinyFull:finalSum.shinyFull||0,
+     gems:Array.isArray(finalSum.gems)?finalSum.gems:[],
+     raid:finalSum.raid||null,
+     legend:finalSum.legend||null,
+     tower:finalSum.tower?{...finalSum.tower,startFloor:towerStartFloor||1,cleared:finalSum.tower.week?Math.max(0,(finalSum.tower.floor||1)-1):(finalSum.tower.ended?(finalSum.tower.floor||0):Math.max(0,(finalSum.tower.floor||1)-1)),endAt:towerEndAt,at200:towerAt200}:null,
+     farmed:!!finalSum.farmed,
+     rotated:!!finalSum.rotated,
+     giftWait:!!finalSum.giftWait,
+     leader:finalSum.leader||null
+    },
+    events,
+    recentCaps,
+    zones:zones.slice(0,4),
+    wallMs:RealDate.now()-tStart
+   };
+  }finally{
+   virtualDateNow=null;
+  }
+ }
+async function measureWildSp(req){
+  const rawStr=typeof req.raw==='string'?req.raw:JSON.stringify(req.raw);
+  if(!G||rawStr!==currentRaw)load(rawStr);
+  const Game=G.Game,STORY=G.STORY,S=Game.S,C=G.CONFIG;
+  if(!Game||!STORY||!G.Adventure?.buildChapter||!G.Adventure?.step)throw Error('当前游戏引擎不支持精准野遇推演');
+  const baseSave=JSON.parse(currentRaw);
+  const baseDex=baseSave.dex||{};
+  const unlocked=Math.max(Number(baseSave.adv?.chapter)||0,Number(baseSave.adv?.unlocked)||0);
+  const origRoamAt=G.Roaming?.at;
+  const origHorde=C?.HORDE?.CHANCE;
+  const origRand=Math.random;
+  const origDateNow=virtualDateNow;
+  const origBuffs=S.buffs;
+  const origAdv=S.adv?JSON.parse(JSON.stringify(S.adv)):null;
+  const origWildN=S.wildN;
+  const origTeam=Array.isArray(S.team)?S.team.slice():null;
+  const tierScore={myth:6,legend:5,rare:4,uncommon:2,common:1};
+  const catchInfo=id=>{
+   const sp=Game.DEX[id];
+   if(!sp)return {plain:0,gold:0};
+   const isLg=!!(sp.legendary||sp.mythical);
+   const r=sp.captureRate??45;
+   const cMax=C.CAPTURE_MAX??0.6;
+   const plain=Math.min(cMax,isLg?(C.LEGENDARY_CAPTURE_RATE??3)/255:r*(C.CAPTURE_BONUS??0.6)/255);
+   const gold=Math.min(cMax*1.5,plain*1.5);
+   return {plain,gold};
+  };
+  const catchTier=(id,q)=>{
+   const ci=catchInfo(id);
+   if(q<ci.plain)return 'plain';
+   if(q<ci.gold)return 'gold';
+   return 'no';
+  };
+  const evoMemo=new Map();
+  const unshinyEvoInfo=id=>{
+   if(evoMemo.has(id))return evoMemo.get(id);
+   const seen=new Set([id]),queue=[id];
+   while(queue.length){
+    const cur=queue.shift();
+    for(const ev of (G.EVOLUTIONS?.[cur]||[])){
+     if(ev?.to!=null&&!seen.has(ev.to)){seen.add(ev.to);queue.push(ev.to)}
+    }
+   }
+   let unshiny=0,maxBst=0,hasMega=false;
+   for(const x of seen){
+    if(!baseDex[x]?.shiny)unshiny++;
+    const st=Game.DEX[x]?.stats;
+    if(st){const sum=Object.values(st).reduce((a,b)=>a+(+b||0),0);if(sum>maxBst)maxBst=sum}
+    if(Game.DEX[70000+x*10+1]||Game.DEX[70000+x*10+2])hasMega=true;
+   }
+   const info={total:seen.size,unshiny,maxBst,hasMega};
+   evoMemo.set(id,info);
+   return info;
+  };
+  const scoreHit=h=>(tierScore[h.rarity]||0)*100+h.evoUnshiny*40+(h.isNewShiny?1000:0)+(h.id0===h.id1?10:0)+(h.maxBst>=530?35:h.maxBst>=500?15:0)+(h.hasMega?30:0)+(h.id0>10000?20:0)+(h.catch0==='plain'?5:0);
+  const layoutCache=new Map();
+  const phaseOverride=req.phaseOverride&&req.phaseOverride!=='auto'?req.phaseOverride:null;
+  const weatherOverride=req.weatherOverride&&req.weatherOverride!=='auto'?req.weatherOverride:null;
+  const rareOverride=req.rareOverride==='nanab-berry'||req.rareOverride==='bluk-berry'||req.rareOverride==='cheri-berry'?req.rareOverride:'';
+  const dexOverride=req.dexOverride==='enigma-berry'||req.dexOverride==='off'?req.dexOverride:'';
+  const onlyNew=!!req.onlyNew;
+  const targetId=req.targetId!=null&&Number.isFinite(+req.targetId)?+req.targetId:null;
+  const selectedCh=req.selectedCh!=null&&Number.isFinite(+req.selectedCh)?+req.selectedCh:null;
+  const actualCh=req.actualCh!=null&&Number.isFinite(+req.actualCh)?+req.actualCh:null;
+  const regRates={};
+  for(const r of STORY.REGIONS||[])if(r?.key)regRates[r.key]=Game.shinyRate(r.key);
+  try{
+   if(G.Roaming)G.Roaming.at=()=>null;
+   if(C?.HORDE)C.HORDE.CHANCE=0;
+   const results=[];
+   const points=Array.isArray(req.points)?req.points.slice(0,25):[];
+   for(const p of points){
+    const targetN=+p.n,targetV=+p.v,targetQ=+p.q;
+    const atMs=Number.isFinite(+p.atMs)?+p.atMs:RealDate.now();
+    virtualDateNow=atMs;
+    Game.setClock?.(atMs);
+    G.DAYTIME?.force?.(phaseOverride);
+    G.WEATHER?.force?.(weatherOverride);
+    S.buffs=JSON.parse(JSON.stringify(baseSave.buffs||{}));
+    if(rareOverride)S.buffs.rare={key:rareOverride,until:atMs+3600000};
+    if(dexOverride==='enigma-berry')S.buffs.dex={key:'enigma-berry',until:atMs+3600000};
+    else if(dexOverride==='off')delete S.buffs.dex;
+    const phaseKey=G.DAYTIME?.phase?.()?.key||'day';
+    const weatherSlotEnd=G.WEATHER?.endsAt?.()||0;
+    const safariType=G.Adventure?.safariType?.()||null;
+    const tideKey=STORY.lowTide?.()?'low':'high';
+    const allHits=[];
+    for(let ch=0;ch<=unlocked;ch++){
+     const chObj=STORY.CHAPTERS[ch];
+     if(!chObj||chObj.league)continue;
+     const reg=STORY.regionOf(ch)?.key;
+     const regRate=regRates[reg]??Game.shinyRate(reg);
+     if(targetV>=regRate*2)continue;
+     const needStarf=targetV>=regRate;
+     const lKey=phaseKey+'|'+tideKey+'|'+ch;
+     let layout=layoutCache.get(lKey);
+     if(!layout){
+      S.adv.event=null;S.adv.zone=null;S.adv.tower=null;S.adv.league=null;
+      S.adv.chapter=ch;
+      Math.random=()=>0.999999;
+      G.Adventure.buildChapter(ch,true);
+      Math.random=origRand;
+      if(!Game.teamMons().length&&S.mons?.length)S.team=[S.mons[0].uid];
+      const nodes=(S.adv.nodes||[]).map(nd=>({...nd}));
+      const totalWilds=nodes.filter(x=>x.type==='wild'&&!x.event&&!x.way).length;
+      const groups=[],seenRoute=new Map();
+      let wildOffset=0,routeStepIdx=-1;
+      for(let ni=0;ni<nodes.length;ni++){
+       const node=nodes[ni];
+       if(node.type!=='wild'||node.event||node.way)continue;
+       wildOffset++;
+       const rKey=[node.name,node.bg,node.habitat||'',(node.areas||[]).join(','),node.special?1:0,(node.lv||[]).join('-')].join('|');
+       if(seenRoute.has(rKey)){seenRoute.get(rKey).maxOff=wildOffset;continue}
+       routeStepIdx++;
+       const g={ni,node,routeStepIdx,minOff:wildOffset,maxOff:wildOffset};
+       seenRoute.set(rKey,g);groups.push(g);
+      }
+      layout={nodes,totalWilds,groups};
+      layoutCache.set(lKey,layout);
+     }else{
+      S.adv.event=null;S.adv.zone=null;S.adv.tower=null;S.adv.league=null;
+      S.adv.chapter=ch;
+      S.adv.nodes=layout.nodes;
+      if(!Game.teamMons().length&&S.mons?.length)S.team=[S.mons[0].uid];
+     }
+     for(const g of layout.groups){
+      S.adv.node=g.ni;S.adv.battle=null;S.adv.pending=null;S.wildN=targetN;
+      virtualBattleTime+=5000;Math.random=()=>0;
+      const ev0=G.Adventure.step()||[];
+      S.adv.node=g.ni;S.adv.battle=null;S.adv.pending=null;S.wildN=targetN;
+      virtualBattleTime+=5000;Math.random=()=>0.999999;
+      const ev1=G.Adventure.step()||[];
+      Math.random=origRand;
+      const bs0=ev0.find(e=>e.type==='battleStart'&&e.kind==='wild');
+      if(!bs0?.enemy)continue;
+      const bs1=ev1.find(e=>e.type==='battleStart'&&e.kind==='wild');
+      const id0=bs0.enemy.id,id1=bs1?.enemy?.id??id0;
+      const base0=G.FORMS?.baseOf?.(id0)??id0,base1=G.FORMS?.baseOf?.(id1)??id1;
+      const formLabel0=String(G.FORMS?.label?.(id0)||''),formLabel1=String(G.FORMS?.label?.(id1)||'');
+      const lv=bs0.enemy.level;
+      const catch0=catchTier(id0,targetQ),catch1=catchTier(id1,targetQ);
+      const isNewShiny=!baseDex[id0]?.shiny,isNewShiny1=!baseDex[id1]?.shiny;
+      const rarity=Game.tierOf?String(Game.tierOf(id0)?.key||''):'';
+      const evo=unshinyEvoInfo(id0);
+      const indoor=!!G.DAYTIME?.indoorNode?.(g.node);
+      const weather=indoor?'indoor':String(G.WEATHER?.current?.(g.node)||'clear');
+      allHits.push({
+       ch,reg,routeStepIdx:g.routeStepIdx,minOff:g.minOff,maxOff:g.maxOff,totalWilds:layout.totalWilds,nodeName:String(g.node.name||''),
+       id0,id1,base0,formLabel0,base1,formLabel1,lv,catch0,catch1,isNewShiny,isNewShiny1,rarity,
+       evoUnshiny:evo.unshiny,evoTotal:evo.total,maxBst:evo.maxBst,hasMega:evo.hasMega,weather,indoor,needStarf
+      });
+     }
+    }
+    const currentRoutes=actualCh!=null?allHits.filter(h=>h.ch===actualCh):[];
+    const selectedRoutes=selectedCh!=null&&selectedCh!==actualCh?allHits.filter(h=>h.ch===selectedCh):currentRoutes;
+    const poolForTop=allHits.filter(h=>h.catch0!=='no'&&(!onlyNew||h.isNewShiny));
+    poolForTop.sort((a,b)=>scoreHit(b)-scoreHit(a)||b.maxBst-a.maxBst||a.ch-b.ch);
+    const topPicks=[],seenTop=new Set();
+    for(const h of poolForTop){
+     if(seenTop.has(h.id0))continue;
+     seenTop.add(h.id0);
+     topPicks.push(h);
+     if(topPicks.length>=6)break;
+    }
+    let targetHits=[];
+    if(targetId!=null){
+     const cOrd={plain:0,gold:1,no:2},tc=h=>h.id0===targetId||h.base0===targetId?h.catch0:h.catch1;
+     targetHits=allHits.filter(h=>h.id0===targetId||h.base0===targetId||h.id1===targetId||h.base1===targetId)
+      .sort((a,b)=>(cOrd[tc(a)]-cOrd[tc(b)])||a.ch-b.ch||a.minOff-b.minOff)
+      .slice(0,12);
+    }
+    results.push({
+     n:targetN,atMs,phaseKey,weatherOverride:weatherOverride||'auto',weatherSlotEnd,safariType,rareOverride:rareOverride||'save',dexOverride:dexOverride||'save',hasDex:!!(S.buffs?.dex?.key==='enigma-berry'&&S.buffs.dex.until>atMs&&!(S.buffs.dex.side==='from'&&baseSave.link?.side==='to')),
+     currentRoutes,selectedRoutes,topPicks,targetHits,totalRoutes:allHits.length
+    });
+   }
+   return {version:originalVersion,results};
+  }finally{
+   virtualDateNow=origDateNow;
+   Game.setClock?.(null);
+   G.DAYTIME?.force?.(null);
+   G.WEATHER?.force?.(null);
+   if(G.Roaming&&origRoamAt)G.Roaming.at=origRoamAt;
+   if(C?.HORDE&&origHorde!=null)C.HORDE.CHANCE=origHorde;
+   Math.random=origRand;
+   S.buffs=origBuffs;
+   if(origAdv)S.adv=origAdv;
+   S.wildN=origWildN;
+   if(origTeam)S.team=origTeam;
+  }
+ }
+ host.onmessage=async e=>{let req=e.data;try{
+   if(req.type==='mineBatch'){
+    const result=[];
+    for(const job of req.jobs){
+     result.push(await measure({...job,batch:true}));
+     if(result.length%4===0)host.postMessage({type:'progress',token:req.token,done:result.length,total:req.jobs.length});
+    }
+    host.postMessage({type:'result',token:req.token,result});return
+   }
+   if(req.type==='offline'){
+    const result=await measureOffline(req);
+    host.postMessage({type:'result',token:req.token,result});return
+   }
+   if(req.type==='wildsp'){
+    const result=await measureWildSp(req);
+    host.postMessage({type:'result',token:req.token,result});return
+   }
+   let result=req.type==='init'?load(req.raw):req.type==='battleAudit'?pcBattleAudit():req.type==='elite'?await measureLegend(req):await measure(req);
+   host.postMessage({type:'result',token:req.token,result});
+ }catch(err){host.postMessage({type:'error',token:req.token,error:String(err?.stack||err)})}};
+}
+
+
 function compileUGWorker(src){
   let code;
   if(!src)code=bundledEngine.toString();
@@ -3785,6 +4545,13 @@ function ugBattleCopy(m){
   const {hp,status,bit,stCap,sleep,lost,confused,...copy}=m;
   return copy;
 }
+function mqOfflineResult(r){
+  const z=r.active.zone, raid=r.active.raid, sum=r.sum, target=Number(raid?.id||z?.foe||z?.id||0);
+  const convert=e=>({...e,gem:e.kind==='gem',special:!!(e.isLegend||e.isRaid||e.isMega),match:e.kind==='gem'?!!z?.mch:!!target&&target===e.id&&(z?.chroma!==2||e.shiny)});
+  return {tick:r.anchorTick,span:r.durationMs,at:r.elapsedMs,early:r.early,events:r.events.filter(e=>e.kind==='cap'||e.kind==='gem').map(convert),ordinary:r.recentCaps.filter(e=>e.tag==='normal').map(convert),target,freeze:!!(r.active.league||z?.elite&&z.chroma!==2&&!z.mcap),until:0,kalos:r.kalosUnlocked&&(!target||!!(sum.legend?.caught||sum.raid?.caught)),battles:sum.battles,captures:sum.captures,full:sum.shinyFull,fled:sum.shinyFled,steps:sum.steps,active:!!(z||raid),zoneGem:!!z?.mch,zoneFull:!!sum.legend?.full,zoneDone:!!(sum.legend?.caught||sum.raid?.caught),money:sum.money,items:sum.items,tower:sum.tower?.floors||0};
+}
+function mqOfflineRequest(data){return {type:'offline',raw:data.opts.rawSave||JSON.stringify(data.save),dayfileRaw:data.opts.dayfileRaw,durationMs:data.opts.minutes*60000,stopMode:data.opts.mode,chunkMs:15,loans:data.friends};}
+function mqOfflineMessage(d){if(d.type==='progress')return {kind:'progress',pct:Math.floor(d.progress*100),battles:d.battles};if(d.type==='error')return {kind:'error',message:d.error};if(d.type==='result'){if(!d.result.done&&!d.result.early)return {kind:'error',message:'离线模拟未完成'};return {kind:'result',value:mqOfflineResult(d.result)};}return {kind:'error',message:'未知离线响应'};}
 function runUGJob(kind,save,opts,update){
   const source=kind==='offline'?mqGameSource():gameSources()[0],build=source?.[0],now=Date.now();
   let stopped=false,worker=null,url=null,timer=0,controller=null,local=null,serial=0;
@@ -3844,10 +4611,10 @@ function runUGJob(kind,save,opts,update){
         }
         url=URL.createObjectURL(new Blob([workerCode],{type:'text/javascript'}));
         worker=new Worker(url);
-        worker.onmessage=e=>receive(e.data);
+        worker.onmessage=e=>receive(kind==='offline'?mqOfflineMessage(e.data):e.data);
         worker.onerror=e=>{e.preventDefault();retry(kind==='offline'?(e.message||e.error?.message||'Worker 启动异常（浏览器未提供详细错误）')+' · '+(e.filename||'worker')+':'+(e.lineno||0)+':'+(e.colno||0):e.message);};
         worker.onmessageerror=()=>retry('模拟数据传输失败');
-        worker.postMessage(data);
+        worker.postMessage(kind==='offline'?mqOfflineRequest(data):data);
       }
     }catch(e){retry(e.message);}
   }
@@ -5688,7 +6455,7 @@ function mqName(e){
   if(e.gem){const item=DATA.catalog.find(x=>x.key===e.key||x.mega===e.id);return (e.shiny?'★ ':'')+(item?.name||wildSpeciesName(e.id)||e.key||'Mega')+' 进化石';}
   return (e.shiny?'★ ':'')+ugName({id:e.id,name:wildSpeciesName(e.base)});
 }
-const MQ_AWAY_RESULT='mq:away:result:v4';
+const MQ_AWAY_RESULT='mq:away:result:v5';
 const mqOnTitle=()=>mqGameState()==='title';
 // 游戏在标题页每 5 秒记录时钟，设备时间跳变超过 30 秒时会单独校时。
 // 只在设备明显超前时按游戏已确认的时间显示，不改变存档起点或推演时长。
