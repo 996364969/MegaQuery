@@ -227,7 +227,7 @@ class MegaQuery(unittest.TestCase):
         expect(panel).to_contain_text("方案已锁定", timeout=60000)
         expect(panel).to_contain_text("额外传说晶洞 ×2")
         panel.locator("[data-mq-forecast-toggle]").click()
-        panel.get_by_text("开始预测", exact=True).click()
+        panel.get_by_role("button", name="开始预测", exact=True).click()
         expect(panel.locator(".mq-trip")).to_have_count(12, timeout=15000)
         self.js("()=>{const s=mq.readSave();s.wb={live:1};putSave(s)}")
         expect(panel).to_contain_text("奖励池已变化")
@@ -294,7 +294,7 @@ class MegaQuery(unittest.TestCase):
       function runUGJob(kind,save,opts,update){
         if(kind==='offline'){
           const tick=save.lastTick;
-          const job={tick,opts,cancelled:false,finish:()=>update({kind:'result',label:'内置 0.6.351',
+          const job={tick,opts,cancelled:false,finish:()=>update({kind:'result',engine:BUILD,label:'内置 0.6.351',
             value:{tick,events:[{id:25,shiny:true,at:60000}],ordinary:[],at:60000,
               steps:10,battles:2,captures:1,money:20,items:0}})};
           (window.jobs??=[]).push(job);
@@ -302,6 +302,7 @@ class MegaQuery(unittest.TestCase):
         }
     """)
     TITLE = """()=>{
+      document.head.insertAdjacentHTML('beforeend','<script type="text/plain" src="/bundle/app.a01ad7ce1a.js"></script>');
       document.body.classList.add('launching','titled');
       document.body.insertAdjacentHTML('beforeend','<div class="title-fx"><button class="ti-go">继续</button></div>');
       window.clicks=0;
@@ -489,7 +490,7 @@ class MegaQuery(unittest.TestCase):
           const tick=Date.UTC(2026,11,28,10);
           const save={trainer:{id:2,since:100},lastTick:tick,mons:[{uid:'x',id:6,level:100}],team:['x']};
           localStorage.setItem('gachamon-save-v1',JSON.stringify(save));
-          window.testResult={kind:'result',label,value:{tick,at:900000,span:900000,
+          window.testResult={kind:'result',engine:'app.a01ad7ce1a.js',label,value:{tick,at:900000,span:900000,
             until:tick+540000,battles:10,captures:1,steps:10,money:100,items:0,ordinary:[],
             events:[{id:25,shiny:true,at:60000},{id:70061,gem:true,key:'charizardite-x',match:true,at:300000}]}};
         }""", label)
@@ -512,10 +513,7 @@ class MegaQuery(unittest.TestCase):
         panel = self.page.locator("[data-mega-version]")
         bar = panel.locator(":scope > :last-child")
         expect(bar).to_contain_text("路闪")
-        self.js("""()=>{
-          document.body.insertAdjacentHTML('beforeend','<div class="title-fx"><button class="ti-go">继续</button></div>');
-          document.body.classList.add('titled');
-        }""")
+        self.js(self.TITLE)
         expect(bar).to_have_text("★ 皮卡丘 · 00:03:50 后可上线")
         self.page.clock.set_fixed_time(datetime(2026, 12, 28, 10, 0, 11, tzinfo=timezone.utc))
         expect(bar).to_have_text("★ 皮卡丘 · 00:03:49 后可上线")
@@ -527,7 +525,7 @@ class MegaQuery(unittest.TestCase):
         panel.get_by_label("收回悬浮条").click()
         expect(bar).to_have_text("喷火龙 X 进化石 · 00:07:49 后可上线")
         self.page.reload()
-        self.js("document.body.classList.add('titled')")
+        self.js(self.TITLE)
         self.load()
         expect(bar).to_have_text("喷火龙 X 进化石 · 00:07:49 后可上线")
         self.page.clock.set_fixed_time(datetime(2026, 12, 28, 10, 8, tzinfo=timezone.utc))
@@ -535,7 +533,7 @@ class MegaQuery(unittest.TestCase):
         bar.click()
         expect(panel.locator(".mq-left")).to_have_text("已到建议上线时间")
         panel.get_by_label("收回悬浮条").click()
-        self.js("document.body.classList.remove('titled')")
+        self.page.locator(".ti-go").click()
         expect(bar).to_contain_text("路闪")
         bar.click()
         expect(panel.get_by_role("tab", name="Mega 石")).to_have_attribute("aria-selected", "true")
@@ -544,25 +542,134 @@ class MegaQuery(unittest.TestCase):
     def test_home_ignores_stale_offline_forecast(self):
         self.predict_away()
         self.page.goto(URL)
-        self.js("document.body.classList.add('titled')")
+        self.js(self.TITLE)
         self.load()
         bar = self.page.locator("[data-mega-version] > button:last-child")
         expect(bar).to_contain_text("喷火龙 X 进化石")
-        for change in ["s.trainer.id++", "s.lastTick++"]:
-            self.js("()=>{const s=mq.readSave();" + change + ";putSave(s)}")
+        original = self.js("localStorage.getItem(saveKey)")
+        for change in ["s.trainer.id++", "s.lastTick++", "s.wildN=17", "s.mons[0].level--",
+                       "s.adv={zone:{id:150}}"]:
+            self.js("()=>{const s=JSON.parse(localStorage.getItem(saveKey));" + change + ";putSave(s)}")
             expect(bar).to_contain_text("路闪")
-            self.js("()=>{const s=mq.readSave();s.trainer.id=2;s.lastTick=now;putSave(s)}")
+            self.js("raw=>localStorage.setItem(saveKey,raw)", original)
             expect(bar).to_contain_text("喷火龙 X 进化石")
         self.page.clock.set_fixed_time(datetime(2026, 12, 28, 10, 9, tzinfo=timezone.utc))
         expect(bar).to_contain_text("路闪")
 
     def test_home_ignores_estimate(self):
         self.predict_away("内置 0.6.351 · 参考")
+        expect(self.page.locator(".mq-clock")).to_be_hidden()
+        expect(self.page.locator(".mq-left")).to_be_hidden()
+        self.assertIsNone(self.js("localStorage.getItem('mq:away:result:v1')"))
         self.page.goto(URL)
-        self.js("document.body.classList.add('titled')")
+        self.js(self.TITLE)
         self.load()
         expect(self.page.locator("[data-mega-version] > button:last-child")).to_contain_text("路闪")
         expect(self.open_panel().get_by_role("tab", name="Mega 石")).to_have_attribute("aria-selected", "true")
+
+    def test_current_engine_required_for_countdown(self):
+        # Both a historic engine and a preload point at the bundled version.
+        # The actual title is using another version, and the worker falls back.
+        ui = self.setup_away()
+        self.js("""()=>{
+          localStorage.setItem('mq:away:engine:v1','/bundle/app.a01ad7ce1a.js');
+          document.head.insertAdjacentHTML('beforeend','<link rel="modulepreload" href="/bundle/app.a01ad7ce1a.js">');
+          document.querySelector('script[src]').src='/bundle/app.abcdef1234.js';
+        }""")
+        ui.get_by_role("button", name="开始预测").click()
+        self.away_tick(1)
+        self.away_tick(3)
+        self.js("jobs[0].finish()")
+        expect(ui.locator(".mq-title")).to_have_text("★ 皮卡丘")
+        expect(ui.locator(".mq-badge")).to_contain_text("参考")
+        expect(ui.locator(".mq-clock")).to_be_hidden()
+        self.assertIsNone(self.js("localStorage.getItem('mq:away:result:v1')"))
+        self.page.get_by_label("收回悬浮条").click()
+        expect(self.page.locator("[data-mega-version] > button:last-child")).to_contain_text("路闪")
+
+    def test_title_engine_change_invalidates_result(self):
+        ui = self.setup_away()
+        self.js("localStorage.setItem('mq:away:engine:v1','/bundle/app.abcdef1234.js')")
+        ui.get_by_role("button", name="开始预测").click()
+        self.away_tick(1)
+        self.away_tick(3)
+        self.js("jobs[0].finish()")
+        expect(ui.locator(".mq-left")).to_be_visible()
+        self.js("document.querySelector('script[src]').src='/bundle/app.abcdef1234.js'")
+        self.away_tick(4)
+        expect(ui.locator(".mq-left")).to_be_hidden()
+        self.assertIsNone(self.js("localStorage.getItem('mq:away:result:v1')"))
+        self.away_tick(5)
+        self.away_tick(7)
+        self.assertEqual(self.js("jobs.length"), 2)
+
+    def test_cache_requires_version_and_save_stamp(self):
+        self.predict_away()
+        self.page.goto(URL)
+        self.js(self.TITLE)
+        self.js("""()=>{
+          const key='mq:away:result:v1',data=JSON.parse(localStorage.getItem(key));
+          window.result=data;
+          localStorage.setItem(key,JSON.stringify({...data,source:'app.abcdef1234.js'}));
+        }""")
+        self.load()
+        bar = self.page.locator("[data-mega-version] > button:last-child")
+        expect(bar).to_contain_text("路闪")
+        self.js("localStorage.setItem('mq:away:result:v1',JSON.stringify(window.result))")
+        expect(bar).to_contain_text("喷火龙 X 进化石")
+        self.js("""()=>{
+          delete window.result.stamp;
+          localStorage.setItem('mq:away:result:v1',JSON.stringify(window.result));
+        }""")
+        expect(bar).to_contain_text("路闪")
+
+    def test_offline_capture_targets(self):
+        # Generate the encounters with the game's own start functions. Only the
+        # fixture supplies the daily/weekly schedule, with no cloud connection.
+        self.load()
+        cases = self.js("""async()=>{
+          const base=await fixture(),out=[];
+          for(const kind of ['legend','raid','weekly']){
+            const save=await runJob('probe',base,{kind},`
+              load(save,now);
+              // Fix the NPC allies at save creation. The offline jobs keep the game RNG.
+              let draw=0;env.setRandom(()=>G.fixedRoll("fixture",draw++));
+              A.buildChapter(32,true);G.healTeam();
+              const s=G.S,R=ns.Raids,M=ns.MegaRaid;
+              s.adv.speed=4;
+              s.mons=[248,491,717,150,483,249].map((id,i)=>({
+                ...G.makeMon(id,100,{shiny:true}),rank:5,uid:'m'+i,reg:'kanto'
+              }));
+              s.team=['m0','m1','m2'];s.road=s.team.slice();G.healTeam();
+              if(opts.kind==='weekly'){
+                snapshotTime=now+86400000;
+                ns.Cloud={megaRaid:{week:async()=>({data:{week:M.weekKey(snapshotTime),boss:71501}})}};
+                await M.loadWeek();ns.Cloud=undefined;
+              }
+              s.lastTick=snapshotTime+1;s.items["master-ball"]=1;
+              s.buffs.capture={key:'golden-razz-berry',until:now+2*86400000};
+              if(opts.kind==='raid'){
+                ns.Cloud={raids:{days:async()=>({data:{today:R.dateKey(),days:{}}})}};
+                await R.sync();ns.Cloud=undefined;
+                s.eventTeams[R.teamKey('kanto')]=s.team.slice();
+                if(!A.startRaid('kanto'))throw Error('Raid unavailable');
+              }else if(!(opts.kind==='weekly'?A.startZone(71501,7):A.startZone(150))){
+                throw Error('Zone unavailable');
+              }
+              return s;
+            `);
+            const weekly={week:'2026-12-29',boss:71501};
+            const r=await runJob('offline',save,{minutes:15,mode:'legend',weekly});
+            const hit=r.events.find(e=>e.match);
+            out.push([r.tick-save.lastTick,r.target,hit?.id,hit?.at,!!hit?.shiny,r.until>r.tick]);
+          }
+          return out;
+        }""")
+        self.assertEqual(cases, [
+            [0, 150, 150, 376320, False, False],
+            [0, 52, 52, 327040, True, False],
+            [0, 71501, None, None, False, True],
+        ])
 
     def test_offline_completed_mega_raid(self):
         self.load()
