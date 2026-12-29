@@ -31,7 +31,8 @@ class MegaQuery(unittest.TestCase):
         cls.runtime.stop()
 
     def setUp(self):
-        self.page = self.browser.new_page()
+        self.context = self.browser.new_context()
+        self.page = self.context.new_page()
         self.page.set_default_timeout(6000)
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
@@ -42,7 +43,7 @@ class MegaQuery(unittest.TestCase):
         self.js = self.page.evaluate
 
     def tearDown(self):
-        self.page.close()
+        self.context.close()
         self.assertFalse(self.errors)
 
     def load(self, save=None):
@@ -183,7 +184,7 @@ class MegaQuery(unittest.TestCase):
         self.page.clock.run_for(10000)
         panel = self.page.locator("[data-mega-version]")
         self.assertEqual(panel.count(), 1)
-        self.assertEqual(panel.get_attribute("data-mega-version"), "3.25.5")
+        self.assertEqual(panel.get_attribute("data-mega-version"), "3.25.6")
         self.assertTrue(SCRIPT.startswith((ROOT / "mega_query.meta.js").read_text()))
 
     def test_quota_and_partial_completion(self):
@@ -287,6 +288,199 @@ class MegaQuery(unittest.TestCase):
         restart = panel.locator('.mq-restart[title*="101号道路"]')
         expect(restart).to_be_disabled()
         self.assertIn("遇到闪光", restart.get_attribute("title"))
+
+    # Simulate only the worker's completion time. The page, navigation and locks are real.
+    AWAY_SCRIPT = SCRIPT.replace('function runUGJob(kind,save,opts,update){', """
+      function runUGJob(kind,save,opts,update){
+        if(kind==='offline'){
+          const tick=save.lastTick;
+          const job={tick,opts,cancelled:false,finish:()=>update({kind:'result',label:'内置 0.6.351',
+            value:{tick,events:[{id:25,shiny:true,at:60000}],ordinary:[],at:60000,
+              steps:10,battles:2,captures:1,money:20,items:0}})};
+          (window.jobs??=[]).push(job);
+          return ()=>{job.cancelled=true};
+        }
+    """)
+    TITLE = """()=>{
+      document.body.classList.add('launching','titled');
+      document.body.insertAdjacentHTML('beforeend','<div class="title-fx"><button class="ti-go">继续</button></div>');
+      window.clicks=0;
+      document.querySelector('.ti-go').onclick=()=>{
+        window.clicks++;
+        document.querySelector('.title-fx').style.pointerEvents='none';
+      };
+    }"""
+
+    def setup_away(self, state="title"):
+        self.js("""()=>{
+          window.initialSave=JSON.stringify({lastTick:Date.now(),trainer:{id:2,since:100},
+            mons:[{uid:'x',id:6,level:100}],team:['x']});
+          localStorage.setItem('gachamon-save-v1',initialSave);
+          window.fetch=()=>new Promise(r=>window.finishSync=()=>r(new Response('{}')));
+        }""")
+        if state == "title":
+            self.js(self.TITLE)
+        elif state == "unknown":
+            self.js("document.querySelector('#screen-map').remove()")
+        self.page.add_script_tag(content=self.AWAY_SCRIPT)
+        panel = self.open_panel()
+        panel.get_by_role("tab", name="离线预测").click()
+        return panel.locator(".mq-away")
+
+    def away_tick(self, seconds):
+        self.page.clock.set_fixed_time(datetime(2026, 12, 28, 10, 0, seconds, tzinfo=timezone.utc))
+        self.js("""async()=>{
+          document.dispatchEvent(new Event('visibilitychange'));
+          await navigator.locks.query();
+        }""")
+
+    def test_inline_prediction_sync_change_and_enter(self):
+        ui = self.setup_away()
+        expect(ui.locator(".mq-actions button")).to_have_count(1)
+        self.js("void fetch('https://qglircqqrtgdvxawisoz.supabase.co/rest/v1/rpc/cloud_load')")
+        ui.get_by_role("button", name="开始预测").click()
+        expect(ui).to_contain_text("正在同步存档")
+        self.away_tick(5)
+        self.assertFalse(self.js("!!window.jobs"))
+        self.js("finishSync()")
+        self.away_tick(6)
+        self.away_tick(7)
+        self.away_tick(8)
+        self.assertFalse(self.js("!!window.jobs"))
+        self.away_tick(9)
+        self.assertEqual(self.js("jobs.length"), 1)
+        # No storage event for a write by this same tab. The stale callback must be discarded.
+        self.js("""async()=>{
+          const save=JSON.parse(initialSave);save.lastTick+=3000;
+          localStorage.setItem('gachamon-save-v1',JSON.stringify(save));
+          await jobs[0].finish();
+        }""")
+        expect(ui.locator(".mq-event")).to_have_count(0)
+        self.away_tick(10)
+        self.away_tick(11)
+        self.away_tick(13)
+        self.assertEqual(self.js("jobs[1].tick-jobs[0].tick"), 3000)
+        self.js("jobs[1].finish()")
+        expect(ui.locator(".mq-title")).to_have_text("★ 皮卡丘")
+        expect(ui.locator(".mq-left")).to_have_text("还剩 00:03:50")
+        self.assertEqual(self.page.url, URL)
+        self.assertEqual(self.js("window.clicks"), 0)
+        self.js("""()=>{
+          const key='gachamon-save-v1',s=JSON.parse(localStorage.getItem(key));
+          s.money=300;localStorage.setItem(key,JSON.stringify(s));
+        }""")
+        self.away_tick(14)
+        self.assertIsNone(self.js("localStorage.getItem('mq:away:result:v1')"))
+        self.away_tick(15)
+        self.away_tick(17)
+        self.assertEqual(self.js("jobs.length"), 3)
+        self.page.locator(".ti-go").click()
+        expect(ui).to_contain_text("已停止")
+        self.assertTrue(self.js("jobs[2].cancelled"))
+        self.js("jobs[2].finish()")
+        self.away_tick(25)
+        self.assertEqual(self.js("jobs.length"), 3)
+        self.assertIsNone(self.js("localStorage.getItem('mq:away:result:v1')"))
+
+    def test_title_waits_only_for_running_game(self):
+        ui = self.setup_away()
+        other = self.context.new_page()
+        other.route("**/*", lambda r: r.fulfill(content_type="text/html", body='<body><main id="screen-map" class="active"></main></body>'))
+        other.goto(URL)
+        other.add_script_tag(content=SCRIPT)
+        locks = "async()=> (await navigator.locks.query()).held.filter(x=>x.name==='mq:active-game:316').length"
+        self.assertEqual(self.js(locks), 1)
+        ui.get_by_role("button", name="开始预测").click()
+        expect(ui).to_contain_text("请关闭其他正在运行的游戏页面")
+        self.away_tick(5)
+        self.assertFalse(self.js("!!window.jobs"))
+        other.evaluate(self.TITLE)
+        other.wait_for_function("async()=>!(await navigator.locks.query()).held.some(x=>x.name==='mq:active-game:316')")
+        self.away_tick(6)
+        self.away_tick(7)
+        self.away_tick(9)
+        self.assertEqual(self.js("jobs.length"), 1)
+        other.locator(".ti-go").click()
+        self.assertEqual(self.js(locks), 1)
+        self.js("jobs[0].finish()")
+        expect(ui).to_contain_text("请关闭其他正在运行的游戏页面")
+        other.close()
+        ui.get_by_role("button", name="停止预测").click()
+        self.away_tick(15)
+        self.assertEqual(self.js("jobs.length"), 1)
+        self.assertTrue(self.js("localStorage.getItem('gachamon-save-v1')===initialSave"))
+
+    def test_running_game_returns_to_title_once(self):
+        ui = self.setup_away("running")
+        ui.get_by_label("预测时长").select_option("120")
+        ui.get_by_label("停止条件").select_option("legend")
+        self.page.add_init_script(script=self.AWAY_SCRIPT)
+        self.js("""()=>{
+          window.addEventListener('beforeunload',()=>{
+            const s=JSON.parse(initialSave);s.lastTick+=2000;
+            localStorage.setItem('gachamon-save-v1',JSON.stringify(s));
+          });
+        }""")
+        with self.page.expect_navigation():
+            ui.get_by_role("button", name="开始预测").click()
+        self.assertEqual(self.page.url, URL)
+        expect(ui).to_be_visible()
+        self.assertFalse(self.js("!!window.jobs"))
+        self.js(self.TITLE)
+        expect(ui.locator(".mq-badge")).to_have_text("确认中")
+        self.away_tick(1)
+        self.away_tick(3)
+        self.assertTrue(self.js("""()=>jobs[0].tick===Date.UTC(2026,11,28,10,0,2)&&
+          jobs[0].opts.minutes===120&&jobs[0].opts.mode==='legend'&&window.clicks===0"""))
+        self.js("jobs[0].finish()")
+        expect(ui.locator(".mq-title")).to_have_text("★ 皮卡丘")
+        self.page.reload()
+        self.js(self.TITLE)
+        expect(self.page.locator('[data-mega-version]')).to_have_attribute('data-mega-collapsed','true')
+        self.assertIsNone(self.js("sessionStorage.getItem('mq:away:pending:v1')"))
+        self.assertFalse(self.js("!!window.jobs"))
+
+    def test_unknown_state_uses_independent_prediction(self):
+        ui = self.setup_away("unknown")
+        with self.page.expect_navigation():
+            ui.get_by_role("button", name="开始预测").click()
+        self.assertTrue(self.page.url.startswith(URL+"privacy#mq-away=solo&"))
+        self.assertIsNone(self.js("sessionStorage.getItem('mq:away:pending:v1')"))
+
+    def test_title_restarts_after_stored_result_and_does_not_enter(self):
+        self.page.set_viewport_size({"width": 375, "height": 720})
+        ui = self.setup_away()
+        ui.get_by_role("button", name="开始预测").click()
+        expect(ui.locator(".mq-badge")).to_have_text("确认中")
+        self.away_tick(1)
+        self.away_tick(3)
+        self.js("jobs[0].finish()")
+        self.page.get_by_label("收回悬浮条").click()
+        bar = self.page.locator("[data-mega-version] > button:last-child")
+        expect(bar).to_contain_text("★ 皮卡丘")
+        self.page.reload()
+        self.js(self.TITLE)
+        self.page.add_script_tag(content=self.AWAY_SCRIPT)
+        expect(bar).to_contain_text("★ 皮卡丘")
+        bar.click()
+        expect(ui.locator(".mq-badge")).to_have_text("上次离线预测")
+        ui.get_by_role("button", name="开始预测").click()
+        expect(ui.locator(".mq-badge")).to_have_text("确认中")
+        self.away_tick(4)
+        self.away_tick(6)
+        self.js("jobs[0].finish()")
+        expect(ui.locator(".mq-title")).to_be_visible()
+        self.page.clock.set_fixed_time(datetime(2026, 12, 28, 10, 5, tzinfo=timezone.utc))
+        expect(ui.locator(".mq-left")).to_have_text("已到建议上线时间")
+        self.assertEqual(self.js("window.clicks"), 0)
+        self.assertEqual(self.page.url, URL)
+
+    def test_missing_web_locks_uses_independent_prediction(self):
+        self.js("Object.defineProperty(navigator,'locks',{value:undefined})")
+        ui = self.setup_away()
+        with self.page.expect_navigation():
+            ui.get_by_role("button", name="开始预测").click()
+        self.assertTrue(self.page.url.startswith(URL+"privacy#mq-away=solo&"))
 
     def predict_away(self, label="内置 0.6.351"):
         # Use the real standalone page and selection handler with deterministic worker output.
