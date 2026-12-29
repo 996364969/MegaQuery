@@ -5593,22 +5593,26 @@ function mqName(e){
 }
 const MQ_AWAY_RESULT='mq:away:result:v1';
 const mqOnTitle=()=>mqGameState()==='title';
+let mqAwayLive=null;
 function mqEventPlan(r,e){
   return returnPlan(r.tick,8*3600000,{at:e.at,status:'caught',until:e.match?r.until:0});
 }
 // 只保存离线页的推演结果，不保存存档。首页使用同一收获和同一建议时刻。
 function mqHomeForecast(s,build){
   try{
-    const text=localStorage.getItem(MQ_AWAY_RESULT);
+    const text=mqAwayLive||localStorage.getItem(MQ_AWAY_RESULT);
     if(!text)return null;
     const {owner,account,source,r,index,label}=JSON.parse(text);
     if(owner!==mqTrainerKey(s)||account!==mqCloudOwner()||(build&&source!==build)||
-       r?.tick!==Math.round(Number(s.lastTick||s.updatedAt))||typeof label!=='string'||label.includes('参考')||
+       r?.tick!==Math.round(Number(s.lastTick||s.updatedAt))||typeof label!=='string'||
        !Array.isArray(r.events)||!Array.isArray(r.ordinary)||!Number.isInteger(index)||
        r.events.some(e=>!e)||r.ordinary.some(e=>!e))return null;
     const e=r.events[index],plan=e&&mqEventPlan(r,e);
-    if(!plan||Date.now()>=plan.deadline)return null;
-    return {text,r,index,label,plan,name:mqName(e)};
+    if(!e)return null;
+    const estimate=label.includes('参考');
+    if(plan&&Date.now()>=plan.deadline)return null;
+    if(!plan&&!mqAwayLive)return null;
+    return {text,r,index,label,plan:estimate?null:plan,name:mqName(e),estimate};
   }catch{return null;}
 }
 function mqLead(ms){
@@ -5668,6 +5672,7 @@ function createAwayPage(host,solo=false,pending=null,onForecastChange=null){
     message('已停止',title,detail);
   }
   function forget(){
+    mqAwayLive=null;
     try{
       const saved=cachedActivity(MQ_AWAY_RESULT);
       if(saved?.owner===owner&&saved.account===account)localStorage.removeItem(MQ_AWAY_RESULT);
@@ -5747,11 +5752,12 @@ function createAwayPage(host,solo=false,pending=null,onForecastChange=null){
         lead.textContent+=plan.short?'（临近截止）':'（含 3 分钟缓冲）';
         countdown();
       }
-      if(remember&&!estimate&&read()===current&&account===mqCloudOwner()&&(solo||mqGameState()==='title')){
+      if(remember&&read()===current&&account===mqCloudOwner()&&(solo||mqGameState()==='title')){
         try{
-          if(!plan){localStorage.removeItem(MQ_AWAY_RESULT);return;}
           const text=JSON.stringify({owner:mqTrainerKey(save),account,source,r,index:ev.indexOf(e),label});
-          localStorage.setItem(MQ_AWAY_RESULT,text);
+          mqAwayLive=text;
+          if(plan&&!estimate)localStorage.setItem(MQ_AWAY_RESULT,text);
+          else localStorage.removeItem(MQ_AWAY_RESULT);
           if(restored)restoredText=text;
           onForecastChange?.();
         }catch{
@@ -6300,7 +6306,7 @@ function show(raw,save){
     closePanel.addEventListener('click',()=>setCollapsed(true));header.append(closePanel);
     panel.append(header,megaPane,underPane,offPane);renderTabs();
     mqUpdateButton(panel,header,el);
-    const offlineUI=createAwayPage(offPane,false,pendingForecast,()=>{refresh();schedule();});
+    const offlineUI=createAwayPage(offPane,false,pendingForecast,()=>{updateTab();schedule();});
 
     // Upcoming windows are independent of the stone RNG; refresh on minute boundary or save changes.
     const scheduleBox=el('div',null,'padding:8px 10px;border-bottom:1px solid #d8e0e8;background:#f7f9f8;flex-shrink:0;');
@@ -6629,7 +6635,7 @@ function show(raw,save){
       }
       const m=result.shiny;
       if(home){
-        const left=returnLeft(home.plan,Date.now(),true);
+        const left=home.estimate?'仅试算':home.plan?returnLeft(home.plan,Date.now(),true):'时间待核对';
         if(awayTime.parentNode===tab&&awayName.textContent===home.name&&awayTime.textContent===left)return;
         awayName.textContent=home.name;awayTime.textContent=left;
         if(awayTime.parentNode!==tab)tab.replaceChildren(awayName,' · ',awayTime);
