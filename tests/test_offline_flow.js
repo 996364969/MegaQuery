@@ -66,6 +66,26 @@ let changed=make();changed.newSave();let different=JSON.parse(changed.localStora
 let daily=make();daily.newSave();daily.localStorage.setItem(ck,record);daily.localStorage.setItem('pokecatch.dayfile',JSON.stringify({v:1,day:'2026-12-29',mega:{week:'w',boss:150}}));const dp=daily.mount();check('dayfile改变使旧缓存无效',!dp.ui.sidebar().includes('精灵150'));dp.button.click();await step(daily,4);check('活动数据变更触发新预测',daily.jobs.length===1);
 daily.localStorage.setItem('pokecatch.dayfile',JSON.stringify({v:1,day:'2026-12-29',mega:{week:'w',boss:249}}));await daily.finish(daily.jobs[0]);check('活动变化后的旧回调不显示收益',!dp.ui.sidebar().includes('精灵150'));await step(daily,4);check('活动数据变化后自动重新计算',daily.jobs.length===2);
 
+
+// FriendLend is used by both offline and underground simulations. It must update
+// the isolated save even when the game UI and real animation scheduler are absent.
+{
+  const adapter=source.slice(source.indexOf('function installLending(t)'),source.indexOf('let friendRows=[],loanPool='));
+  const init=new Function('friendRows','ns',adapter+';installLending(ns);return ns.FriendLend;');
+  const uid='f:friend:loan',since=1700000000000,time=Date.parse('2026-12-29T12:00:00Z');
+  const loan={uid,id:637,level:100,rank:5,lent:{from:'friend',u:'loan'}};
+  const S={fl:{day:'2026-12-29',fp:{friend:[0,since]},used:{},copies:{[uid]:loan},steps:{},under:{}},eventTeams:{zone:[uid]},road:[]};
+  let saves=0;
+  const ns={Game:{S,time:()=>time,save:()=>{saves++},getMon:u=>S.fl.copies[u],DEX:{637:{name:'Test'}}},CONFIG:{FRIENDS:{LEVELS:[1,15,40,80],LOOT:[.03,.06,.1,.15]}}};
+  const F=init([{uid:'friend',since,status:'accepted',pts:0,lend:[]}],ns);
+  check('无 UI 好友积分结算成功',F.point('friend','test')===true&&F.total(F.friendOf('friend'))===1&&saves===1);
+  check('助战获胜记录积分及借用消耗',F.step('stage',[uid])===true&&S.fl.steps.stage===1&&S.fl.used[uid]===1&&F.total(F.friendOf('friend'))===2&&S.eventTeams.zone.length===0);
+  check('助战同一关卡不会重复结算',F.step('stage',[uid])===false&&F.total(F.friendOf('friend'))===2);
+  check('助战地下通道结算保留积分',F.under(loan)===true&&S.fl.under.friend===1&&F.total(F.friendOf('friend'))===3);
+  check('助战团战结算保留积分',F.raid(['friend'])===true&&S.fl.raid===1&&F.total(F.friendOf('friend'))===4);
+  check('不存在好友不会虚增积分',F.point('unknown')===false&&saves===4);
+}
+
 for(const name of checks)console.log('PASS',name);
 console.log(checks.length+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
