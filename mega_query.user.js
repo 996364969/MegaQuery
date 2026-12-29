@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mega石查询
 // @namespace    local.pokecatch.mega-query
-// @version      3.25.4
+// @version      3.25.5
 // @description  Mega 石、路闪、口味预测、地下通道配队与收益预测、离线预测。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
@@ -5445,12 +5445,13 @@ function returnPlan(tick,span,r){
   if(at<caught||at>=deadline)return null;
   return {caught,at,deadline,time:returnClock(at,tick),short:at-caught<180000};
 }
-function returnLeft(plan,now){
+function returnLeft(plan,now,compact=false){
   if(now>=plan.deadline)return '捕获窗口已结束';
   const sec=Math.ceil((plan.at-now)/1000);
-  if(sec<=0)return '已到建议上线时间';
+  if(sec<=0)return compact?'可上线':'已到建议上线时间';
   const pad=v=>String(v).padStart(2,'0');
-  return '还剩 '+pad(Math.floor(sec/3600))+':'+pad(Math.floor(sec/60)%60)+':'+pad(sec%60);
+  const time=pad(Math.floor(sec/3600))+':'+pad(Math.floor(sec/60)%60)+':'+pad(sec%60);
+  return compact?time+' 后可上线':'还剩 '+time;
 }
 // v3.16 — read only, same-origin waiting page. No save is passed through the URL.
 const MQ_OFF='/privacy',MQ_LOCK='mq:active-game:316',MQ_SAVE='gachamon-save-v1';
@@ -5525,6 +5526,26 @@ function mqName(e){
   if(e.gem){const item=DATA.catalog.find(x=>x.key===e.key||x.mega===e.id);return (e.shiny?'★ ':'')+(item?.name||wildSpeciesName(e.id)||e.key||'Mega')+' 进化石';}
   return (e.shiny?'★ ':'')+ugName({id:e.id,name:wildSpeciesName(e.base)});
 }
+const MQ_AWAY_RESULT='mq:away:result:v1';
+const mqOnTitle=()=>document.body.classList.contains('titled')||!!document.querySelector('.title-fx .ti-go');
+function mqEventPlan(r,e){
+  return returnPlan(r.tick,8*3600000,{at:e.at,status:'caught',until:e.match?r.until:0});
+}
+// 只保存离线页的推演结果，不保存存档。首页使用同一收获和同一建议时刻。
+function mqHomeForecast(s,build){
+  try{
+    const text=localStorage.getItem(MQ_AWAY_RESULT);
+    if(!text)return null;
+    const {owner,account,source,r,index,label}=JSON.parse(text);
+    if(owner!==mqTrainerKey(s)||account!==mqCloudOwner()||(build&&source!==build)||
+       r?.tick!==Math.round(Number(s.lastTick||s.updatedAt))||typeof label!=='string'||label.includes('参考')||
+       !Array.isArray(r.events)||!Array.isArray(r.ordinary)||!Number.isInteger(index)||
+       r.events.some(e=>!e)||r.ordinary.some(e=>!e))return null;
+    const e=r.events[index],plan=e&&mqEventPlan(r,e);
+    if(!plan||Date.now()>=plan.deadline)return null;
+    return {text,r,index,label,plan,name:mqName(e)};
+  }catch{return null;}
+}
 function mqLead(ms){
   const mins=Math.ceil(ms/60000);
   return mins<60?mins+' 分钟':Math.floor(mins/60)+' 小时'+(mins%60?' '+mins%60+' 分':'');
@@ -5590,10 +5611,11 @@ function createAwayPage(host,solo=false){
     left.hidden=clock.hidden=false;
     clock.textContent=expired?'已过期':plan.time;
   }
-  function results(r,label){
-    const estimate=!solo||label.includes('参考');
+  let restoredText='';
+  function results(r,label,selectedIndex=null){
+    const restored=selectedIndex!==null,estimate=(!solo&&!restored)||label.includes('参考');
     const ev=r.events,details=el('div','mq-box'),list=el('div','mq-list');
-    const status=estimate?(solo?'版本未核对 · 参考':'当前页试算'):'存档已稳定';
+    const status=restored?'上次离线预测':estimate?(solo?'版本未核对 · 参考':'当前页试算'):'存档已稳定';
     const stampText='离线起点 '+returnClock(r.tick,r.tick);
     const alerts=[];
     if(r.zoneFull)alerts.push('章节团战的普通石和异色石均已集齐，游戏已结束该团战。');
@@ -5604,8 +5626,9 @@ function createAwayPage(host,solo=false){
     if(r.full)alerts.push('盒子已满，跳过闪光 '+r.full+' 只。');
     if(r.fled)alerts.push('闪光逃跑 '+r.fled+' 只。');
     if(!r.steps&&!r.battles&&!ev.length)alerts.push('战斗没有推进，请检查队伍或待处理选项。');
-    const hit=ev.find(e=>e.match),best=hit||ev.find(e=>e.shiny&&e.special)||ev.find(e=>e.special||e.gem)||ev[0];
-    message(status,'本次未预测到重点收获',mqActivity(readSave(current))+' · '+mqLead(r.at),stampText);
+    const hit=ev.find(e=>e.match),best=restored?ev[selectedIndex]:hit||ev.find(e=>e.shiny&&e.special)||ev.find(e=>e.special||e.gem)||ev[0];
+    const save=readSave(current),account=mqCloudOwner(),source=mqGameSource()?.[0]||BUILD;
+    message(status,'本次未预测到重点收获',mqActivity(save)+' · '+mqLead(r.at),stampText);
     const summary=el('div','mq-line');
     summary.append(el('strong','',mqLead(r.at)+(r.early?' · 已提前停止':'')+' · '+r.battles+' 场'),el('small','','捕获 '+r.captures+' 只'));
     details.append(summary);out.append(details);
@@ -5614,10 +5637,9 @@ function createAwayPage(host,solo=false){
       details.append(el('div','mq-dim',ugName({id:r.target})+' · '+(r.zoneFull?'双石已集齐':got?(r.zoneGem?'预计掉落':'预计捕获'):r.early?'停止前未获得':r.zoneGem?'未见掉落':'未见捕获')));
       if(!best)heading.textContent=r.zoneFull?'双石已集齐，团战已结束':got?'目标已完成，时间未记录':'本次未预测到目标收获';
     }
-    function pick(e,btn){
+    function pick(e,btn,remember=true){
       sel?.setAttribute('aria-pressed','false');sel=btn;btn.setAttribute('aria-pressed','true');
-      const limit=e.match?r.until:0;
-      plan=returnPlan(r.tick,8*3600000,{at:e.at,status:'caught',until:limit});
+      plan=mqEventPlan(r,e);
       const when=returnClock(r.tick+e.at,r.tick);
       heading.textContent=mqName(e);
       lead.textContent='预计 '+when+(e.gem?' 掉落':' 捕获')+(estimate?' · 仅试算':plan?' · 建议上线':'');
@@ -5628,6 +5650,18 @@ function createAwayPage(host,solo=false){
         lead.textContent+=plan.short?'（临近截止）':'（含 3 分钟缓冲）';
         countdown();
       }
+      if(remember&&!estimate&&read()===current&&account===mqCloudOwner()){
+        try{
+          if(!plan){localStorage.removeItem(MQ_AWAY_RESULT);return;}
+          const text=JSON.stringify({owner:mqTrainerKey(save),account,source,r,index:ev.indexOf(e),label});
+          localStorage.setItem(MQ_AWAY_RESULT,text);
+          if(restored)restoredText=text;
+        }catch{
+          const failure='无法在此设备保存上线倒计时。';
+          if(!alerts.includes(failure))alerts.push(failure);
+          warn(alerts.join(' '));
+        }
+      }
     }
     if(ev.length){
       details.append(el('small','mq-meta',estimate?'重点收获 · 点击查看':'重点收获 · 点击切换倒计时'),list);
@@ -5636,7 +5670,7 @@ function createAwayPage(host,solo=false){
         name.append(el('strong',e.shiny?'mq-gold':'',mqName(e)),el('small','',e.match?'当前目标':e.gem?'Mega 石':e.special?'神兽 / 团体战':'野外闪光'));
         time.append(el('strong','',returnClock(r.tick+e.at,r.tick)),el('small','','离线 '+mqLead(e.at)));
         btn.append(name,time);btn.setAttribute('aria-pressed','false');list.append(btn);
-        if(e===best)pick(e,btn);
+        if(e===best)pick(e,btn,!restored);
       }
     }
     const more=el('details','mq-meta');more.append(el('summary','','其他收获及明细'));
@@ -5647,6 +5681,7 @@ function createAwayPage(host,solo=false){
   }
   function start(snapshot){
     cancel();phase='running';current=snapshot;
+    if(solo)try{localStorage.removeItem(MQ_AWAY_RESULT);}catch{}
     const token=seq;
     try{
       const save=readSave(snapshot);
@@ -5665,8 +5700,16 @@ function createAwayPage(host,solo=false){
       });
     }catch(e){phase='error';message('未完成','请检查存档',e.message);}
   }
-  function refresh(next=read()){
-    if(solo||disposed||!next||next===raw)return;
+  function refresh(next=read(),home=null,opening=false){
+    if(solo||disposed||!next)return;
+    if(phase==='restored'&&!home)reset();
+    if(home&&(!phase||phase==='restored'||(opening&&!job))){
+      if(phase==='restored'&&restoredText===home.text){countdown();return;}
+      phase='restored';current=raw=next;restoredText=home.text;
+      results(home.r,home.label,home.index);
+      return;
+    }
+    if(next===raw)return;
     raw=next;
     try{
       const s=readSave(next);
@@ -5966,7 +6009,7 @@ function mqTasteHover(el,load){
   return ()=>{close();for(const off of handlers)off();};
 }
 
-const MQ_VERSION='3.25.4';
+const MQ_VERSION='3.25.5';
 function mqUpdateButton(panel,header,el){
   const row=el('div',null,'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 10px;background:#fff;border-bottom:1px solid #dce5ed;flex:none;');
   row.className='mq-update-bar';
@@ -6086,7 +6129,7 @@ function show(raw,save){
     const header=el('div');header.className='mq-bar';
     const tabs=el('div');tabs.className='mq-tabs';tabs.setAttribute('role','tablist');header.append(tabs);
     const megaPane=el('div'),underPane=el('div'),offPane=el('div');
-    let current='mega';
+    let current='mega',beforeHome=null,home=null;
     const pages={mega:megaPane,under:underPane,offline:offPane},switchers={};
     for(const [key,text] of [['mega','Mega 石'],['under','地下通道'],['offline','离线预测']]){
       const p=pages[key],b=el('button',text);p.className='mq-pane';p.id=ID+'-'+key;p.setAttribute('role','tabpanel');b.id=p.id+'-tab';b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-controls',p.id);p.setAttribute('aria-labelledby',b.id);
@@ -6097,7 +6140,7 @@ function show(raw,save){
     function renderTabs(){
       for(const [key,p] of Object.entries(pages)){p.hidden=current!==key;switchers[key].setAttribute('aria-selected',String(key===current));switchers[key].tabIndex=key===current?0:-1;}
     }
-    function switchPage(key){if(key!==current){farmEpoch++;farmMessage.hidden=true;}current=key;renderTabs();refresh();if(current==='under')underUI.refresh(true);}
+    function switchPage(key){beforeHome=null;if(key!==current){farmEpoch++;farmMessage.hidden=true;}current=key;renderTabs();refresh();if(current==='under')underUI.refresh(true);}
     const heading=el('strong',`已收集 ${result.owned}/${result.total}`,'font-size:12px;color:#61788d;float:right;margin:4px;');
     const closePanel=el('button','×');
     closePanel.type='button';closePanel.title='收回悬浮条';
@@ -6374,8 +6417,12 @@ function show(raw,save){
       for(const [node,display] of content)node.style.display=collapsed?'none':display;
       tab.style.display=collapsed?'block':'none';
       tab.setAttribute('aria-expanded',String(!collapsed));
-      if(collapsed){farmEpoch++;farmMessage.hidden=true;placeTab(tabTop??window.innerHeight*.42);if(focus)tab.focus({preventScroll:true});}
-      else if(focus){refresh(true);switchers[current].focus({preventScroll:true});}
+      if(collapsed){
+        farmEpoch++;farmMessage.hidden=true;
+        if(focus&&home)refresh();
+        placeTab(tabTop??window.innerHeight*.42);
+        if(focus)tab.focus({preventScroll:true});
+      }else if(focus){refresh(true,true);switchers[current].focus({preventScroll:true});}
       if(focus)schedule();
     }
     tab.addEventListener('pointerdown',e=>{
@@ -6422,8 +6469,25 @@ function show(raw,save){
       return JSON.stringify([s.trainer?.id,s.trainer?.since,s.wildN,region,region?wildNaturalRate(s.dex,region):null,activeBuff(s,'shiny','starf-berry',now),activeBuff(s,'capture','golden-razz-berry',now),activeBuff(s,'capture','razz-berry',now),shinyPrefs.berry,shinyPrefs.target]);
     }
     let megaSig=megaSignature(save),shinySig=shinySignature(save,Date.now()),timer=null,stopped=false;
-    function updateTab(){const m=result.shiny;tab.textContent=`Mega ${result.owned}/${result.total} · 路闪${result.versionKnown?'':'≈'}${m.next==null?'—':m.next+'次'}`;if(panel.dataset.megaCollapsed==='true'&&!drag)placeTab(tabTop??window.innerHeight*.42);}
-    function refresh(force=false){
+    const awayName=el('span'),awayTime=el('span',null,'font-variant-numeric:tabular-nums;color:#09675d;white-space:nowrap;');
+    function updateTab(onTitle=mqOnTitle()){
+      home=onTitle?mqHomeForecast(save,builds[0]):null;
+      if(!home&&beforeHome){current=beforeHome;beforeHome=null;renderTabs();}
+      const m=result.shiny;
+      if(home){
+        const left=returnLeft(home.plan,Date.now(),true);
+        if(awayTime.parentNode===tab&&awayName.textContent===home.name&&awayTime.textContent===left)return;
+        awayName.textContent=home.name;awayTime.textContent=left;
+        if(awayTime.parentNode!==tab)tab.replaceChildren(awayName,' · ',awayTime);
+        tab.setAttribute('aria-label',home.name+'，'+left+'，展开离线预测，可上下拖动');
+      }else{
+        const label=`Mega ${result.owned}/${result.total} · 路闪${result.versionKnown?'':'≈'}${m.next==null?'—':m.next+'次'}`;
+        if(tab.textContent===label)return;
+        tab.textContent=label;tab.setAttribute('aria-label','展开 Mega 石查询，可上下拖动');
+      }
+      if(panel.dataset.megaCollapsed==='true'&&!drag)placeTab(tabTop??window.innerHeight*.42);
+    }
+    function refresh(force=false,opening=false){
       if(stopped||!panel.isConnected)return;
       try{
         if(force||!builds.length||Date.now()>=nextBuildRead){
@@ -6438,14 +6502,26 @@ function show(raw,save){
         let megaChanged=false;
         if(changed||force){const sig=megaSignature(save);if(force||sig!==megaSig){megaChanged=true;const next=query(save,builds);next.shiny=result.shiny;result=next;megaSig=sig;drawMega();}}
         const ss=shinySignature(save,Date.now());
-        if(force||ss!==shinySig){shinySig=ss;drawShiny();updateTab();}
-        else if(megaChanged)updateTab();
-        if(panel.dataset.megaCollapsed!=='true'){if(current==='mega'){drawSchedule(force||megaChanged);syncFarmButtons();}else if(current==='under')underUI.refresh(force);else offlineUI.refresh(nextRaw);}
+        if(force||ss!==shinySig){shinySig=ss;drawShiny();}
+        updateTab();
+        if(opening&&home){
+          beforeHome??=current;current='offline';renderTabs();offPane.scrollTop=0;
+        }
+        if(panel.dataset.megaCollapsed!=='true'){
+          if(current==='mega'){drawSchedule(force||megaChanged);syncFarmButtons();}
+          else if(current==='under')underUI.refresh(force);
+          else offlineUI.refresh(nextRaw,home,opening);
+        }
         const note=foot();if(footer.textContent!==note)footer.textContent=note;
-      }catch(e){syncFarmButtons('存档读取失败');footer.textContent='刷新失败：'+e.message;}
+      }catch(e){if(home)updateTab(false);syncFarmButtons('存档读取失败');footer.textContent='刷新失败：'+e.message;}
     }
-    function schedule(){clearTimeout(timer);timer=null;if(stopped||document.hidden||!panel.isConnected)return;timer=setTimeout(()=>{refresh();schedule();},panel.dataset.megaCollapsed==='true'?(mobile()?5000:3000):1000);}
+    function schedule(){clearTimeout(timer);timer=null;if(stopped||document.hidden||!panel.isConnected)return;timer=setTimeout(()=>{refresh();schedule();},!home&&panel.dataset.megaCollapsed==='true'?(mobile()?5000:3000):1000);}
     function onVisibility(){if(!document.hidden){refresh();}schedule();}
+    // 游戏会在脚本启动后才挂载标题页，点击“继续”时移除 body.titled。
+    const titleObserver=new MutationObserver(()=>{
+      if(document.body.classList.contains('titled')||home)onVisibility();
+    });
+    titleObserver.observe(document.body,{attributes:true,attributeFilter:['class']});
     function onResize(){if(panel.dataset.megaCollapsed==='true'&&!drag)placeTab(tabTop??window.innerHeight*.42);schedule();}
     window.addEventListener('resize',onResize);
     window.visualViewport?.addEventListener('resize',onResize);
@@ -6454,7 +6530,7 @@ function show(raw,save){
       const latest=localStorage.getItem('gachamon-save-v1');
       return latest===raw?save:readSave(latest);
     });
-    function stop(){stopped=true;stopTaste();clearTimeout(farmMessageTimer);underUI.stop();offlineUI.stop();clearTimeout(timer);document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('resize',onResize);window.visualViewport?.removeEventListener('resize',onResize);window.visualViewport?.removeEventListener('scroll',onResize);style.remove();}
+    function stop(){stopped=true;titleObserver.disconnect();stopTaste();clearTimeout(farmMessageTimer);underUI.stop();offlineUI.stop();clearTimeout(timer);document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('resize',onResize);window.visualViewport?.removeEventListener('resize',onResize);window.visualViewport?.removeEventListener('scroll',onResize);style.remove();}
     panel.megaStop=stop;document.addEventListener('visibilitychange',onVisibility);
     updateTab();if(!startCollapsed)refresh(true);schedule();
     return result;

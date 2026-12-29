@@ -183,7 +183,7 @@ class MegaQuery(unittest.TestCase):
         self.page.clock.run_for(10000)
         panel = self.page.locator("[data-mega-version]")
         self.assertEqual(panel.count(), 1)
-        self.assertEqual(panel.get_attribute("data-mega-version"), "3.25.4")
+        self.assertEqual(panel.get_attribute("data-mega-version"), "3.25.5")
         self.assertTrue(SCRIPT.startswith((ROOT / "mega_query.meta.js").read_text()))
 
     def test_quota_and_partial_completion(self):
@@ -287,6 +287,88 @@ class MegaQuery(unittest.TestCase):
         restart = panel.locator('.mq-restart[title*="101号道路"]')
         expect(restart).to_be_disabled()
         self.assertIn("遇到闪光", restart.get_attribute("title"))
+
+    def predict_away(self, label="内置 0.6.351"):
+        # Use the real standalone page and selection handler with deterministic worker output.
+        self.page.goto(URL + "privacy#mq-away=solo&app=/bundle/app.a01ad7ce1a.js")
+        self.js("""label=>{
+          const tick=Date.UTC(2026,11,28,10);
+          const save={trainer:{id:2,since:100},lastTick:tick,mons:[{uid:'x',id:6,level:100}],team:['x']};
+          localStorage.setItem('gachamon-save-v1',JSON.stringify(save));
+          window.testResult={kind:'result',label,value:{tick,at:900000,span:900000,
+            until:tick+540000,battles:10,captures:1,steps:10,money:100,items:0,ordinary:[],
+            events:[{id:25,shiny:true,at:60000},{id:70061,gem:true,key:'charizardite-x',match:true,at:300000}]}};
+        }""", label)
+        marker = "function runUGJob(kind,save,opts,update){"
+        self.page.add_script_tag(content=SCRIPT.replace(marker, marker + """
+          if(kind==='offline'){const t=setTimeout(()=>update(window.testResult),0);return ()=>clearTimeout(t);}
+        """))
+        expect(self.page.locator(".mq-badge")).to_have_text("确认中")
+        self.page.clock.set_fixed_time(datetime(2026, 12, 28, 10, 0, 10, tzinfo=timezone.utc))
+        expect(self.page.locator(".mq-event")).to_have_count(2)
+
+    def test_home_offline_countdown_and_selection(self):
+        self.predict_away()
+        expect(self.page.locator(".mq-left")).to_have_text("还剩 00:07:50")
+        self.page.locator(".mq-event").first.click()
+        expect(self.page.locator(".mq-left")).to_have_text("还剩 00:03:50")
+        self.page.get_by_text("返回游戏", exact=True).click()
+        self.page.wait_for_url(URL)
+        self.load()
+        panel = self.page.locator("[data-mega-version]")
+        bar = panel.locator(":scope > :last-child")
+        expect(bar).to_contain_text("路闪")
+        self.js("""()=>{
+          document.body.insertAdjacentHTML('beforeend','<div class="title-fx"><button class="ti-go">继续</button></div>');
+          document.body.classList.add('titled');
+        }""")
+        expect(bar).to_have_text("★ 皮卡丘 · 00:03:50 后可上线")
+        self.page.clock.set_fixed_time(datetime(2026, 12, 28, 10, 0, 11, tzinfo=timezone.utc))
+        expect(bar).to_have_text("★ 皮卡丘 · 00:03:49 后可上线")
+        bar.click()
+        expect(panel.get_by_role("tab", name="离线预测")).to_have_attribute("aria-selected", "true")
+        expect(panel.locator(".mq-title")).to_have_text("★ 皮卡丘")
+        expect(panel.locator(".mq-left")).to_have_text("还剩 00:03:49")
+        panel.locator(".mq-event").last.click()
+        panel.get_by_label("收回悬浮条").click()
+        expect(bar).to_have_text("喷火龙 X 进化石 · 00:07:49 后可上线")
+        self.page.reload()
+        self.js("document.body.classList.add('titled')")
+        self.load()
+        expect(bar).to_have_text("喷火龙 X 进化石 · 00:07:49 后可上线")
+        self.page.clock.set_fixed_time(datetime(2026, 12, 28, 10, 8, tzinfo=timezone.utc))
+        expect(bar).to_have_text("喷火龙 X 进化石 · 可上线")
+        bar.click()
+        expect(panel.locator(".mq-left")).to_have_text("已到建议上线时间")
+        panel.get_by_label("收回悬浮条").click()
+        self.js("document.body.classList.remove('titled')")
+        expect(bar).to_contain_text("路闪")
+        bar.click()
+        expect(panel.get_by_role("tab", name="Mega 石")).to_have_attribute("aria-selected", "true")
+        self.assertEqual(self.js("mq.readSave().lastTick"), self.js("now"))
+
+    def test_home_ignores_stale_offline_forecast(self):
+        self.predict_away()
+        self.page.goto(URL)
+        self.js("document.body.classList.add('titled')")
+        self.load()
+        bar = self.page.locator("[data-mega-version] > button:last-child")
+        expect(bar).to_contain_text("喷火龙 X 进化石")
+        for change in ["s.trainer.id++", "s.lastTick++"]:
+            self.js("()=>{const s=mq.readSave();" + change + ";putSave(s)}")
+            expect(bar).to_contain_text("路闪")
+            self.js("()=>{const s=mq.readSave();s.trainer.id=2;s.lastTick=now;putSave(s)}")
+            expect(bar).to_contain_text("喷火龙 X 进化石")
+        self.page.clock.set_fixed_time(datetime(2026, 12, 28, 10, 9, tzinfo=timezone.utc))
+        expect(bar).to_contain_text("路闪")
+
+    def test_home_ignores_estimate(self):
+        self.predict_away("内置 0.6.351 · 参考")
+        self.page.goto(URL)
+        self.js("document.body.classList.add('titled')")
+        self.load()
+        expect(self.page.locator("[data-mega-version] > button:last-child")).to_contain_text("路闪")
+        expect(self.open_panel().get_by_role("tab", name="Mega 石")).to_have_attribute("aria-selected", "true")
 
     def test_offline_completed_mega_raid(self):
         self.load()
