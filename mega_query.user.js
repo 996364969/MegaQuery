@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mega石查询
 // @namespace    local.pokecatch.mega-query
-// @version      3.25.7
+// @version      3.25.6
 // @description  Mega 石、路闪、口味预测、地下通道配队与收益预测、离线预测。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
@@ -6160,7 +6160,7 @@ function mqTasteHover(el,load){
   return ()=>{close();for(const off of handlers)off();};
 }
 
-const MQ_VERSION='3.25.7';
+const MQ_VERSION='3.25.6';
 function mqUpdateButton(panel,header,el){
   const row=el('div',null,'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 10px;background:#fff;border-bottom:1px solid #dce5ed;flex:none;');
   row.className='mq-update-bar';
