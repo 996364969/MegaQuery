@@ -5600,10 +5600,10 @@ function mqEventPlan(r,e){
 // 只保存离线页的推演结果，不保存存档。首页使用同一收获和同一建议时刻。
 function mqHomeForecast(s,build){
   try{
-    const text=mqAwayLive||localStorage.getItem(MQ_AWAY_RESULT);
+    const text=localStorage.getItem(MQ_AWAY_RESULT)||mqAwayLive;
     if(!text)return null;
     const {owner,account,source,r,index,label}=JSON.parse(text);
-    if(owner!==mqTrainerKey(s)||account!==mqCloudOwner()||(build&&source!==build)||
+    if(owner!==mqTrainerKey(s)||account!==mqCloudOwner()||
        r?.tick!==Math.round(Number(s.lastTick||s.updatedAt))||typeof label!=='string'||
        !Array.isArray(r.events)||!Array.isArray(r.ordinary)||!Number.isInteger(index)||
        r.events.some(e=>!e)||r.ordinary.some(e=>!e))return null;
@@ -5611,8 +5611,8 @@ function mqHomeForecast(s,build){
     if(!e)return null;
     const estimate=label.includes('参考');
     if(plan&&Date.now()>=plan.deadline)return null;
-    if(!plan&&!mqAwayLive)return null;
-    return {text,r,index,label,plan:estimate?null:plan,name:mqName(e),estimate};
+    if(!plan)return null;
+    return {text,r,index,label,plan,name:mqName(e),estimate};
   }catch{return null;}
 }
 function mqLead(ms){
@@ -5745,9 +5745,9 @@ function createAwayPage(host,solo=false,pending=null,onForecastChange=null){
       const when=returnClock(r.tick+e.at,r.tick);
       heading.textContent=mqName(e);
       lead.textContent='预计 '+when+(e.gem?' 掉落':' 捕获')+(estimate?' · 仅试算':plan?' · 建议上线':'');
-      if(estimate||!plan){
+      if(!plan){
         plan=null;clock.hidden=left.hidden=true;
-        if(!estimate)lead.textContent+=' · 请核对活动截止时间';
+        lead.textContent+=' · 请核对活动截止时间';
       }else{
         lead.textContent+=plan.short?'（临近截止）':'（含 3 分钟缓冲）';
         countdown();
@@ -5756,7 +5756,7 @@ function createAwayPage(host,solo=false,pending=null,onForecastChange=null){
         try{
           const text=JSON.stringify({owner:mqTrainerKey(save),account,source,r,index:ev.indexOf(e),label});
           mqAwayLive=text;
-          if(plan&&!estimate)localStorage.setItem(MQ_AWAY_RESULT,text);
+          if(plan)localStorage.setItem(MQ_AWAY_RESULT,text);
           else localStorage.removeItem(MQ_AWAY_RESULT);
           if(restored)restoredText=text;
           onForecastChange?.();
@@ -5768,7 +5768,7 @@ function createAwayPage(host,solo=false,pending=null,onForecastChange=null){
       }
     }
     if(ev.length){
-      details.append(el('small','mq-meta',estimate?'重点收获 · 点击查看':'重点收获 · 点击切换倒计时'),list);
+      details.append(el('small','mq-meta','重点收获 · 点击切换倒计时'),list);
       for(const e of ev){
         const btn=mqBtn('',()=>pick(e,btn),'mq-event'),name=el('span'),time=el('span');
         name.append(el('strong',e.shiny?'mq-gold':'',mqName(e)),el('small','',e.match?'当前目标':e.gem?'Mega 石':e.special?'神兽 / 团体战':'野外闪光'));
@@ -6635,7 +6635,7 @@ function show(raw,save){
       }
       const m=result.shiny;
       if(home){
-        const left=home.estimate?'仅试算':home.plan?returnLeft(home.plan,Date.now(),true):'时间待核对';
+        const left=returnLeft(home.plan,Date.now(),true);
         if(awayTime.parentNode===tab&&awayName.textContent===home.name&&awayTime.textContent===left)return;
         awayName.textContent=home.name;awayTime.textContent=left;
         if(awayTime.parentNode!==tab)tab.replaceChildren(awayName,' · ',awayTime);
