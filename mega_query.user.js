@@ -3730,8 +3730,8 @@ function ugBattleCopy(m){
   const {hp,status,bit,stCap,sleep,lost,confused,...copy}=m;
   return copy;
 }
-function runUGJob(kind,save,opts,update){
-  const source=kind==='offline'?mqGameSource():gameSources()[0],build=source?.[0],now=Date.now();
+function runUGJob(kind,save,opts,update,offlineSource){
+  const source=kind==='offline'?(offlineSource||mqGameSource()):gameSources()[0],build=source?.[0],now=Date.now();
   let stopped=false,worker=null,url=null,timer=0,controller=null,local=null,serial=0;
   function release(){
     serial++;clearTimeout(timer);controller?.abort();controller=null;
@@ -5467,11 +5467,20 @@ function returnLeft(plan,now,compact=false){
 const MQ_OFF='/privacy',MQ_LOCK='mq:active-game:316',MQ_SAVE='gachamon-save-v1';
 const mqStandalone=/^\/privacy\/?$/.test(location.pathname)&&location.hash?.startsWith('#mq-away=');
 const mqParams=new URLSearchParams(mqStandalone?location.hash.slice(1):'');
-function mqGameSource(){
-  if(!mqStandalone)return gameSources()[0];
-  const path=mqParams.get('app')||'';
-  const file=path.match(/^\/(?:bundle\/)?(app\.[a-f0-9]{6,64}\.js)$/i);
+const MQ_ENGINE='mq:away:engine:v1';
+function mqSourceFromPath(path){
+  const file=(path||'').match(/^\/(?:bundle\/)?(app\.[a-f0-9]{6,64}\.js)$/i);
   return file?[file[1],location.origin+path]:undefined;
+}
+function mqRememberEngine(){
+  const src=gameSources()[0];
+  if(src){try{localStorage.setItem(MQ_ENGINE,new URL(src[1]).pathname);}catch{}}
+  return src;
+}
+function mqGameSource(){
+  if(mqStandalone)return mqSourceFromPath(mqParams.get('app'));
+  try{const saved=mqSourceFromPath(localStorage.getItem(MQ_ENGINE));if(saved)return saved;}catch{}
+  return gameSources()[0];
 }
 const MQ_PENDING='mq:away:pending:v1';
 function mqPendingForecast(save){
@@ -5504,6 +5513,7 @@ function mqRegisterGame(){
       if(title)fade.observe(title,{attributes:true,attributeFilter:['style','hidden']});
     }
     const state=mqGameState();
+    if(state==='running')mqRememberEngine();
     if(state===previous)return;
     previous=state;
     if(state==='title')unlock();
@@ -5645,6 +5655,7 @@ function createAwayPage(host,solo=false,pending=null,onForecastChange=null){
   const mode=setting('停止条件','mode',[['full','完整推演'],['any','有重点收获即停'],['legend','神兽或石头即停']],'full');
   let raw='',current='',phase='',job=null,seq=0,interval=0,disposed=false,busy=false,plan=null,sel=null;
   let active=false,landing=false,started=0,stable=0,syncRevision=0,account='',tick=0,owner='';
+  let predictionSource;
   const run=mqBtn('开始预测',()=>{
     if(active&&phase!=='done'){pause('已停止','可随时重新开始预测。');return;}
     const state=solo?'title':mqGameState();
@@ -5682,6 +5693,7 @@ function createAwayPage(host,solo=false,pending=null,onForecastChange=null){
     unwatch();reset();
     active=true;landing=resume;started=Date.now();
     if(landing)message('等待中','正在返回登录首页','首页加载后自动确认存档。');
+    predictionSource=mqSourceFromPath(pending?.app)||mqGameSource();
     owner=pending?.owner||'';pending=null;account=mqCloudOwner();
     run.textContent='停止预测';
     interval=setInterval(poll,1000);
@@ -5693,16 +5705,18 @@ function createAwayPage(host,solo=false,pending=null,onForecastChange=null){
       const save=readSave(read());
       if(!save.team?.length)throw Error('请先上阵精灵，再开始预测。');
       const options={minutes:duration.value,mode:mode.value};
+      const src=mqGameState()==='running'?(mqRememberEngine()||mqGameSource()):mqGameSource();
+      const app=src?new URL(src[1]).pathname:'';
       if(!standalone&&navigator.locks?.request){
         try{
-          sessionStorage.setItem(MQ_PENDING,JSON.stringify({...options,owner:mqTrainerKey(save),account:mqCloudOwner(),at:Date.now()}));
+          sessionStorage.setItem(MQ_PENDING,JSON.stringify({...options,app,owner:mqTrainerKey(save),account:mqCloudOwner(),at:Date.now()}));
           if(location.pathname==='/'&&!location.search)location.reload();
           else location.replace('/');
           return;
         }catch{try{sessionStorage.removeItem(MQ_PENDING);}catch{}}
       }
       const p=new URLSearchParams({'mq-away':'solo',...options});
-      const src=gameSources()[0];if(src)p.set('app',new URL(src[1]).pathname);
+      if(app)p.set('app',app);
       location.assign(MQ_OFF+'#'+p);
     }catch(e){warn(e.message);}
   }
@@ -5729,7 +5743,7 @@ function createAwayPage(host,solo=false,pending=null,onForecastChange=null){
     if(r.fled)alerts.push('闪光逃跑 '+r.fled+' 只。');
     if(!r.steps&&!r.battles&&!ev.length)alerts.push('战斗没有推进，请检查队伍或待处理选项。');
     const hit=ev.find(e=>e.match),best=restored?ev[selectedIndex]:hit||ev.find(e=>e.shiny&&e.special)||ev.find(e=>e.special||e.gem)||ev[0];
-    const save=readSave(current),account=mqCloudOwner(),source=mqGameSource()?.[0]||BUILD;
+    const save=readSave(current),account=mqCloudOwner(),source=predictionSource?.[0]||mqGameSource()?.[0]||BUILD;
     message(status,'本次未预测到重点收获',mqActivity(save)+' · '+mqLead(r.at),stampText);
     const summary=el('div','mq-line');
     summary.append(el('strong','',mqLead(r.at)+(r.early?' · 已提前停止':'')+' · '+r.battles+' 场'),el('small','','捕获 '+r.captures+' 只'));
@@ -5829,7 +5843,7 @@ function createAwayPage(host,solo=false,pending=null,onForecastChange=null){
       if(msg.value?.tick!==tick){fail('离线起点不一致，请重新预测。');return;}
       cancel();phase='done';run.textContent='开始预测';
       try{results(msg.value,msg.label);}catch(e){fail(e.message);}
-    });
+    },predictionSource);
   }
   function refresh(next=read(),home=null){
     if(solo||disposed||!next||active)return;
