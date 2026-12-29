@@ -23,7 +23,7 @@ function runJob(kind,save,opts={},probe='',source=null){
       if(d.kind==='result')finish(resolve,d.value);
       if(d.kind==='error')finish(reject,Error(d.message));
     };
-    worker.postMessage({kind,save,now,opts,build:mq.BUILD,friends:opts.friends||[]});
+    worker.postMessage({kind,save,now,opts,build:mq.ENGINE_BUILD,friends:opts.friends||[]});
   });
 }
 async function fixture(){

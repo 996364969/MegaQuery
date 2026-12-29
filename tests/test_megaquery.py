@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = (ROOT / "mega_query.user.js").read_text()
 HARNESS = Path(__file__).with_name("harness.js").read_text()
 APP = os.getenv("POKECATCH_SOURCE")
-EXPORT = """window.mqTest={BUILD,run:runUGJob,compileUGWorker,shinyInfo,captureText,query,readSave,
+EXPORT = """window.mqTest={BUILD,ENGINE_BUILD,run:runUGJob,compileUGWorker,shinyInfo,captureText,query,readSave,
   wildNaturalRate,farmBlock,ugNumbers,ugTrack,ugTotals,ugMilestones,ugPoolKey,ugDay,
   mqReadKept,mqFriends,mqFriendRoster};"""
 URL = "https://pokecatch-online.app/"
@@ -36,7 +36,7 @@ class MegaQuery(unittest.TestCase):
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.page.route("**/*", lambda route: route.fulfill(
-            content_type="text/html", body='<body><main id="screen-map" class="active"></main></body>'))
+            content_type="text/html", body='<head><script type="application/json" src="/bundle/app.a1d85fb417.js"></script></head><body><main id="screen-map" class="active"></main></body>'))
         self.page.clock.set_fixed_time(datetime(2026, 12, 28, 10, tzinfo=timezone.utc))
         self.page.goto(URL)
         self.js = self.page.evaluate
@@ -48,8 +48,7 @@ class MegaQuery(unittest.TestCase):
     def load(self, save=None):
         if save is not None:
             self.js("s=>localStorage.setItem('gachamon-save-v1', JSON.stringify(s))", save)
-        self.page.add_script_tag(content=SCRIPT.replace("if(mqStandalone)return mqAwayWindow();",
-                                                       EXPORT + "if(mqStandalone)return mqAwayWindow();"))
+        self.page.add_script_tag(content=SCRIPT.replace("// MQ-TEST-ENTRY", EXPORT + "\n// MQ-TEST-ENTRY"))
         self.page.add_script_tag(content=HARNESS)
 
     def open_panel(self):
@@ -144,9 +143,9 @@ class MegaQuery(unittest.TestCase):
     @unittest.skipUnless(APP, "Optional comparison requires POKECATCH_SOURCE")
     def test_uploaded_engine_matches_embedded(self):
         bundle = json.loads(Path(APP).read_text())
-        src = next(f["source"] for f in bundle["files"] if f["url"].endswith("/app.a01ad7ce1a.js"))
+        src = next(f["source"] for f in bundle["files"] if f["url"].endswith("/app.a1d85fb417.js"))
         self.assertEqual(hashlib.sha256(src.encode()).hexdigest(),
-                         "a01ad7ce1a7f443b350689f72798802ebdee72b76c618d8e12c45731b1923ee4")
+                         "a1d85fb417e219a91033558c1585adf8fa86c87c79a43aa329e50549142d033f")
         self.load()
         results = self.js("""async src=>{
           const s=await fixture(),out=[];
@@ -183,7 +182,7 @@ class MegaQuery(unittest.TestCase):
         self.page.clock.run_for(10000)
         panel = self.page.locator("[data-mega-version]")
         self.assertEqual(panel.count(), 1)
-        self.assertEqual(panel.get_attribute("data-mega-version"), "3.25.4")
+        self.assertEqual(panel.get_attribute("data-mega-version"), "3.26.0")
         self.assertTrue(SCRIPT.startswith((ROOT / "mega_query.meta.js").read_text()))
 
     def test_quota_and_partial_completion(self):
@@ -207,9 +206,9 @@ class MegaQuery(unittest.TestCase):
         self.page.reload()
         self.load()
         self.js("""()=>{
-          const s=mq.readSave(),day=mq.ugDay(),build=mq.BUILD;
+          const s=mq.readSave(),day=mq.ugDay(),build=mq.ENGINE_BUILD;
           localStorage.setItem('mq:daily-plan:v3|2|1700000000000',JSON.stringify({
-            day,rules:build,build,anchor:{},settings:{goal:'reward',depth:'fast'},
+            day,rules:mq.BUILD,build,anchor:{},settings:{goal:'reward',depth:'fast'},
             result:{day,slots:[],goal:'reward',quota:{crystal:0},mode:'local'}
           }));
         }""")
