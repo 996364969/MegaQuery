@@ -174,6 +174,24 @@ class MegaQuery(unittest.TestCase):
         self.assertGreater(result[0], 0)
         self.assertEqual(result[1:], [900000,900000,True])
 
+
+    def test_offline_saved_friend_copy(self):
+        self.load()
+        result = self.js("""async()=>{
+          const s=await fixture(),u='f:test:loan';
+          s.fl={day:mq.ugDay(now),used:{},copies:{[u]:{
+            uid:u,id:637,level:100,rank:5,xp:0,shiny:true,reg:'unova',
+            lent:{from:'test',name:'Friend',u:'loan'}
+          }},steps:{}};
+          s.eventTeams['zone:64904']=[s.team[0],u];
+          return runJob('offline',s,{minutes:15,mode:'full',rawSave:JSON.stringify(s)},`
+            G.load();
+            const m=G.getMon('f:test:loan');
+            return [typeof ns.FriendLend?.mon,m?.id,m?.rank,!!m?.lent];
+          `);
+        }""")
+        self.assertEqual(result, ["function", 637, 5, True])
+
     def test_delayed_save(self):
         self.page.clock.install()
         self.page.add_script_tag(content=SCRIPT)
@@ -182,7 +200,7 @@ class MegaQuery(unittest.TestCase):
         self.page.clock.run_for(10000)
         panel = self.page.locator("[data-mega-version]")
         self.assertEqual(panel.count(), 1)
-        self.assertEqual(panel.get_attribute("data-mega-version"), "3.26.0")
+        self.assertEqual(panel.get_attribute("data-mega-version"), "3.26.1")
         self.assertTrue(SCRIPT.startswith((ROOT / "mega_query.meta.js").read_text()))
 
     def test_quota_and_partial_completion(self):

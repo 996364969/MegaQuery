@@ -18,4 +18,4 @@ POKECATCH_SOURCE="/path/to/PokeCatch最新源码 (1).txt" python -B -m unittest 
 
 `harness.js` 仅供测试使用。安装脚本时只需 `mega_query.user.js`。
 
-无浏览器时可运行 Node 状态回归：`node tests/test_offline_flow.js`。覆盖退出后自动预测、首页加载中间态、存档变化与默认 Tab。
+无浏览器时可运行 Node 状态回归：`node tests/test_offline_flow.js`。覆盖退出后自动预测、首页加载中间态、存档变化、缓存输入指纹与默认 Tab。

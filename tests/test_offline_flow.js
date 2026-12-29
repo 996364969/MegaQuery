@@ -27,8 +27,8 @@ const pre=[
 "const locations=[];const location={origin:'https://pokecatch-online.app',pathname:'/',search:'',hash:'',reload:()=>locations.push('reload'),replace:x=>locations.push(x),assign:x=>locations.push(x)};",
 "const window={addEventListener:(k,f)=>events[k]=f,removeEventListener(){}};",
 "const navigator={locks:{query:async()=>({held:other?[{name:'mq:active-game:316'}]:[]})}};",
-"const mqSync={pending:0,revision:0},MQ_VERSION='3.26.0',ID='panel',DATA={catalog:[]};",
-"const wildSpeciesName=id=>'精灵'+id,ugName=m=>'精灵'+m.id,legendActivities=()=>({weekly:null});",
+"const mqSync={pending:0,revision:0},MQ_VERSION='3.26.1',ID='panel',DATA={catalog:[]};",
+"const wildSpeciesName=id=>'精灵'+id,ugName=m=>'精灵'+m.id,list=v=>Array.isArray(v)?v:[],mqFriends=()=>[],mqFriendStorage='pokecatch-cloud-friends',worldSnapshot=()=>null,hash=x=>{let h=2166136261;for(const c of x)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0};",
 "function readSave(raw){const s=JSON.parse(raw);if(!s||!s.mons)throw Error('invalid');return s}",
 "const mqTrainerKey=s=>JSON.stringify([s.trainer.id,s.trainer.since]),mqCloudOwner=()=>localStorage.getItem('account')||'';",
 "function gameSources(){return gameSource?[gameSource]:[]}",
@@ -59,6 +59,13 @@ x=exitGame();({n,p}=after(x,'title'));n.localStorage.removeItem('account');await
 x=exitGame();({n,p}=after(x,'title'));await n.drain();n.newSave(n.now(),99);await step(n,4);check('稳定后实际换号取消交接',n.jobs.length===0&&!n.sessionStorage.getItem(KEY));
 x=exitGame();({n,p}=after(x));await n.drain();p.button.click();n.setState('title');await step(n,5);check('用户取消后不自动算',n.jobs.length===0&&!n.sessionStorage.getItem(KEY));
 x=make();x.newSave();p=x.mount();await step(x,4);check('首页不点击不自动运行',x.jobs.length===0);p.button.click();await step(x,4);check('手动首页预测不跳转',x.jobs.length===1&&x.locations.length===0);
+
+await x.finish(x.jobs[0]);const ck='mq:away:result:3261',record=x.localStorage.getItem(ck);check('新版本生成带输入指纹的结果缓存',!!record);
+let same=make();same.newSave();same.localStorage.setItem(ck,record);let samePanel=same.mount();check('完全相同的存档及输入复用缓存',samePanel.ui.sidebar().includes('精灵150'));
+let changed=make();changed.newSave();let different=JSON.parse(changed.localStorage.getItem('gachamon-save-v1'));different.mons.push({id:2,uid:'b'});different.team=['b'];changed.localStorage.setItem('gachamon-save-v1',JSON.stringify(different));changed.localStorage.setItem(ck,record);const changedPanel=changed.mount();check('时间戳相同但队伍变更不复用旧收益',!changedPanel.ui.sidebar().includes('精灵150'));changedPanel.button.click();await step(changed,4);check('同时间戳不同真实存档重新计算',changed.jobs.length===1);
+let daily=make();daily.newSave();daily.localStorage.setItem(ck,record);daily.localStorage.setItem('pokecatch.dayfile',JSON.stringify({v:1,day:'2026-12-29',mega:{week:'w',boss:150}}));const dp=daily.mount();check('dayfile改变使旧缓存无效',!dp.ui.sidebar().includes('精灵150'));dp.button.click();await step(daily,4);check('活动数据变更触发新预测',daily.jobs.length===1);
+daily.localStorage.setItem('pokecatch.dayfile',JSON.stringify({v:1,day:'2026-12-29',mega:{week:'w',boss:249}}));await daily.finish(daily.jobs[0]);check('活动变化后的旧回调不显示收益',!dp.ui.sidebar().includes('精灵150'));await step(daily,4);check('活动数据变化后自动重新计算',daily.jobs.length===2);
+
 for(const name of checks)console.log('PASS',name);
 console.log(checks.length+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
