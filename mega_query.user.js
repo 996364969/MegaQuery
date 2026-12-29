@@ -1467,9 +1467,15 @@ if(!port)for(const key of ['fetch','XMLHttpRequest','WebSocket','EventSource','i
     return { g, store, state, stub, setRandom: (fn) => { rng.fn = fn || null; } };
   }
 
-  function boot(compiled,names,world) {
+  function boot(compiled,names,world,offline) {
     const env=makeEnv(globalThis,'fr'),slot={ns:null};
     if(world?.first>0)env.store.set('pc-wb-snap',JSON.stringify(world));
+    if(offline){
+      const D=env.g.Date,now=offline.now;
+      env.g.Date=new Proxy(D,{apply(){return new D(now).toString();},construct(t,a){return new t(...(a.length?a:[now]));},get(t,k){return k==='now'?()=>now:Reflect.get(t,k);}});
+      env.store.set('gachamon-save-v1',offline.raw);
+      if(offline.dayfileRaw)env.store.set('pokecatch.dayfile',offline.dayfileRaw);
+    }
     let error=null;
     try{compiled(...names.map(k=>env.g[k]),slot);}catch(e){error=e;}
     const ns=slot.ns;
@@ -3591,8 +3597,14 @@ async function custom(o){
 async function offlineRun(save,opts){
   const tick=Math.round(Number(save.lastTick||save.updatedAt)),span=opts.minutes*60000;
   if(!(tick>0&&Number.isSafeInteger(tick)))throw Error('未找到有效的存档时间');
+  const b=boot(compiled,names,opts.world,{now:tick+span,raw:opts.rawSave||JSON.stringify(save),dayfileRaw:opts.dayfileRaw});
+  ({ns,env}=b);G=ns.Game;A=ns.Adventure;loaded=true;
   if(!(span>=900000&&span<=ns.CONFIG.OFFLINE_MAX_MS))throw Error('推演时长超出游戏上限');
-  load(save,tick+span);
+  snapshotTime=tick+span;
+  try{ns.Clock.now=()=>snapshotTime;}catch{}
+  if(ns.CONFIG.FRIENDS)installLending(ns);
+  G.load();
+  ns.FriendLend?.keep?.();
   if(!G.S||!G.teamMons()?.length)throw Error('队伍为空，请先在游戏中上阵');
   if(!A.offline||G.time()!==tick+span)throw Error('当前版本无法对齐离线时间');
   const z=G.S.adv?.zone,r=G.S.adv?.event,raid=r?.raid?r:null;
@@ -3615,14 +3627,14 @@ async function offlineRun(save,opts){
   let lastPause=performance.now();
   while(!sim.done){
     if(++n>250000)throw Error('推演未正常结束，请缩短时长');
-    sim.run(0);
+    sim.run(env.g.performance.now()+15);
     if(sim.failed||!Number.isFinite(sim.progress))throw Error('离线结算中断，请重试');
     at=Math.max(at,Math.round(sim.progress*span));
     const start=events.length;
     for(;nc<s.captures.length;nc++){
       const c=s.captures[nc],id=+c.id;
       const match=wasZone&&target===id&&(z?.chroma!==2||!!c.shiny);
-      const special=!!(G.isLegend?.(id)||/raid|boss/i.test(c.where||'')||id>=70000||match);
+      const special=!!(G.isLegend?.(id)||/raid|boss/i.test(c.where||'')||id>=70000);
       const e={at,id,shiny:!!c.shiny,match,special,base:ns.FORMS?.baseOf?.(id)||id};
       if(special||c.shiny)events.push(e);
       else if(ordinary.length<30)ordinary.push(e);
@@ -3653,8 +3665,8 @@ endpoint.onmessage=async e=>{
     const {kind,src,build,save,now,opts}=e.data;
     if(kind==='plan'||kind==='tomorrow')activeStage='初始化队伍';
     friendRows=list(e.data.friends);
+    if(kind==='offline'){emit({kind:'ready'});return emit({kind:'result',value:await offlineRun(save,opts)});}
     if(!loaded)bootGame(build,opts?.world);emit({kind:'ready'});
-    if(kind==='offline')return emit({kind:'result',value:await offlineRun(save,opts)});
     load(save,now);
     if(kind==='tomorrow'){
       const tomorrow=projectTomorrow(save,opts);
@@ -3746,7 +3758,7 @@ function runUGJob(kind,save,opts,update){
   const planning=['plan','custom','find','tomorrow'].includes(kind);
   const input=planning?{...save,mons:list(save.mons).filter(m=>m?.uid&&m.id).map(ugBattleCopy)}:save;
   if(planning&&!input.mons.length)throw Error('精灵盒尚未载入，请进入游戏后重试');
-  const message={kind,save:input,now,opts:{world:worldSnapshot(),...opts},build:build||BUILD,friends:kind==='offline'?[]:mqFriends(save)||[]};
+  const message={kind,save:input,now,opts:{world:worldSnapshot(),...opts},build:build||BUILD,friends:mqFriends(save)||[]};
   function launch(src,inline=false){
     if(stopped)return;release();const id=serial;
     const fallback=!!src?'当前游戏引擎':build===BUILD?'内置 0.6.351':'内置 0.6.351 · 参考';
@@ -5591,7 +5603,7 @@ function mqName(e){
   if(e.gem){const item=DATA.catalog.find(x=>x.key===e.key||x.mega===e.id);return (e.shiny?'★ ':'')+(item?.name||wildSpeciesName(e.id)||e.key||'Mega')+' 进化石';}
   return (e.shiny?'★ ':'')+ugName({id:e.id,name:wildSpeciesName(e.base)});
 }
-const MQ_AWAY_RESULT='mq:away:result:v1';
+const MQ_AWAY_RESULT='mq:away:result:v2';
 const mqOnTitle=()=>mqGameState()==='title';
 // 游戏在标题页每 5 秒记录时钟，设备时间跳变超过 30 秒时会单独校时。
 // 只在设备明显超前时按游戏已确认的时间显示，不改变存档起点或推演时长。
@@ -5844,7 +5856,7 @@ function createAwayPage(host,solo=false,pending=null,onForecastChange=null){
     if(!save.team?.length){fail('请先上阵精灵，再开始预测。');return;}
     message('正在预测',mqActivity(save),'准备离线引擎…');
     meter.hidden=false;meter.value=0;
-    job=runUGJob('offline',save,{minutes:+duration.value,mode:mode.value,...legendActivities()},async msg=>{
+    job=runUGJob('offline',save,{minutes:+duration.value,mode:mode.value,rawSave:snapshot,dayfileRaw:localStorage.getItem('pokecatch.dayfile')||'',...legendActivities()},async msg=>{
       if(token!==seq||!stillOffline())return;
       if(current!==read()){wait('存档已变化，原预测已失效');poll();return;}
       if(msg.kind==='note'){lead.textContent=msg.text;return;}
