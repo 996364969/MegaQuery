@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mega石查询
 // @namespace    local.pokecatch.mega-query
-// @version      3.26.1
+// @version      3.26.2
 // @description  Mega 石、路闪、口味预测、地下通道配队与收益预测、离线预测。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
@@ -6177,7 +6177,7 @@ function mqTasteHover(el,load){
   return ()=>{close();for(const off of handlers)off();};
 }
 
-const MQ_VERSION='3.26.1';
+const MQ_VERSION='3.26.2';
 const ENGINE_BUILD='app.a1d85fb417.js';
 function mqUpdateButton(panel,header,el){
   const row=el('div',null,'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 10px;background:#fff;border-bottom:1px solid #dce5ed;flex:none;');
@@ -6325,9 +6325,9 @@ function show(raw,save){
         if(current!=='offline')gameTab=current;
         current='offline';restoreOnEnter=true;
       }else if(state==='running'&&restoreOnEnter){
-        // Only restore on login -> running, never on an ordinary in-game tab click.
+        // 进入游戏时保留展开面板的选中页，只有收起的悬浮条恢复原游戏页。
         restoreOnEnter=false;
-        if(current==='offline')current=gameTab==='under'?'under':'mega';
+        if(panel.dataset.megaCollapsed==='true'&&current==='offline')current=gameTab==='under'?'under':'mega';
       }
       lastMode=state;renderTabs();
     }
@@ -6602,6 +6602,8 @@ function show(raw,save){
       panel.style.top=`${tabTop}px`;
     };
     function setCollapsed(collapsed, focus=true){
+      // 用户可能在下一次定时刷新前展开或收起，按点击前的状态处理登录切换。
+      if(focus)syncPageMode();
       panel.dataset.megaCollapsed=String(collapsed);
       panel.style.cssText=collapsed?'position:fixed;right:0;top:42%;z-index:2147483647;width:auto;max-width:calc(100vw - 8px);background:transparent;border:0;padding:0;margin:0;':expandedCSS;
       for(const [node,display] of content)node.style.display=collapsed?'none':display;
