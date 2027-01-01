@@ -1,0 +1,88 @@
+name: Engine auto update
+on:
+  schedule:
+    - cron: '23 */3 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/engine-update.yml
+      - tools/update-engine.mjs
+      - tests/test_engine_update.cjs
+      - tests/test_engine_generator.mjs
+concurrency:
+  group: megaquery-engine-update
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+      base: ${{ steps.diff.outputs.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Generate candidate only when official engine hash changes
+        run: node tools/update-engine.mjs .
+      - name: Inspect permitted scope
+        id: diff
+        shell: bash
+        run: |
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if git diff --quiet; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            test "$(git diff --name-only | sort | paste -sd ' ' -)" = 'mega_query.meta.js mega_query.user.js'
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Strict regression gate
+        if: steps.diff.outputs.changed == 'true' || github.event_name != 'schedule'
+        run: |
+          node tests/test_engine_generator.mjs
+          node --check mega_query.user.js
+          node tests/test_engine_update.cjs
+      - uses: actions/upload-artifact@v4
+        if: steps.diff.outputs.changed == 'true'
+        with:
+          name: verified-engine-candidate
+          path: |
+            mega_query.user.js
+            mega_query.meta.js
+          if-no-files-found: error
+          retention-days: 2
+  publish:
+    needs: candidate
+    if: needs.candidate.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-engine-candidate
+          path: candidate
+      - name: Publish verified files atomically if main is unchanged
+        env:
+          EXPECTED_BASE: ${{ needs.candidate.outputs.base }}
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_BASE"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$EXPECTED_BASE"
+          cp candidate/mega_query.user.js mega_query.user.js
+          cp candidate/mega_query.meta.js mega_query.meta.js
+          git add mega_query.user.js mega_query.meta.js
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'fix: 自动同步并验证当前游戏计算引擎'
+          git push origin HEAD:refs/heads/main

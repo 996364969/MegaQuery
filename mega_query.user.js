@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mega石查询
 // @namespace    local.pokecatch.mega-query
-// @version      3.27.2
+// @version      3.27.3
 // @description  Mega 石、路闪、口味预测、地下通道配队与收益预测、离线预测。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
@@ -3850,7 +3850,7 @@ function runUGJob(kind,save,opts,update){
       if(stopped||id!==serial)return;
       if(src){
         if(offline&&!embeddedMatches){
-          done({kind:'error',message:'当前引擎 '+build+' 启动失败。'+detail+'。请检查脚本更新。'});return;
+          done({kind:'error',message:'当前引擎 '+build+' 启动失败。'+detail+'。请使用面板的引擎更新入口安装兼容版本。'});return;
         }
         return launch(null,ugWorkerUnavailable);
       }
@@ -6338,7 +6338,7 @@ function mqTasteHover(el,load){
   return ()=>{close();for(const off of handlers)off();};
 }
 
-const MQ_VERSION='3.27.2';
+const MQ_VERSION='3.27.3';
 const ENGINE_BUILD='app.b24eef4629.js';
 function mqUpdateButton(panel,header,el){
   const row=el('div',null,'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 10px;background:#fff;border-bottom:1px solid #dce5ed;flex:none;');
@@ -6351,6 +6351,12 @@ function mqUpdateButton(panel,header,el){
   link.addEventListener('click',()=>{link.href=url+'?mq='+Date.now();});
   row.append(version,link);
   panel.insertBefore(row,header);
+  return build=>{
+    const mismatch=!!build&&build!==ENGINE_BUILD;
+    link.textContent=mismatch?'引擎待更新':'检查更新';
+    link.title=mismatch?'检测到新游戏引擎 '+build+'，点击安装已发布的兼容版本；离线预测不使用旧引擎':'打开油猴脚本安装更新页面';
+    link.style.color=mismatch?'#925319':'#126d67';
+  };
 }
 
 function show(raw,save){
@@ -6498,7 +6504,8 @@ function show(raw,save){
     closePanel.setAttribute('aria-label',closePanel.title);
     closePanel.addEventListener('click',()=>setCollapsed(true));header.append(closePanel);
     panel.append(header,megaPane,underPane,offPane);renderTabs();
-    mqUpdateButton(panel,header,el);
+    const syncEngineUpdate=mqUpdateButton(panel,header,el);
+    syncEngineUpdate(builds[0]||mqGameSource()?.[0]);
     const offlineUI=createAwayPage(offPane,pendingForecast,()=>{if(!stopped&&panel.isConnected){syncPageMode();updateTab();}});
 
     // Upcoming windows are independent of the stone RNG; refresh on minute boundary or save changes.
@@ -6845,6 +6852,7 @@ function show(raw,save){
           nextBuildRead=Date.now()+15000;const nextBuild=getBuild();
           if(nextBuild.length&&nextBuild[0]!==builds[0]){builds=nextBuild;force=true;}
         }
+        syncEngineUpdate(builds[0]||mqGameSource()?.[0]);
         const nextRaw=localStorage.getItem('gachamon-save-v1');
         const changed=nextRaw!==raw;
         if(changed){const parsed=readSave(nextRaw);save=parsed;raw=nextRaw;}

@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {identify,extractEngine,adapt} from '../tools/update-engine.mjs';
+const build='app.b24eef4629.js';
+assert.deepEqual(identify(`window.src="https://pokecatch-online.app/bundle/${build}"`),{build,url:'https://pokecatch-online.app/bundle/'+build});
+for(const bad of [`https://evil.example/bundle/${build}`,'/bundle/app.0123456789.js /bundle/app.9876543210.js','no build'])assert.throws(()=>identify(bad));
+assert.throws(()=>extractEngine(Buffer.from('tampered file'),build),/SHA-256/);
+const src=`// @version      1.2.3\n// @grant        none\nconst BUILD='app.1111111111.js';\nconst ENGINE_BUILD='app.1111111111.js';\nconst MQ_VERSION='1.2.3';\n// PokeCatch 0.6.1 (app.1111111111.js), cut before ds.SPRITE_BOUNDS. Shared by offline and underground.\nfunction bundledEngine(){\n(function(){})();\n}\n`;
+const meta='// @version      1.2.3\n// @grant        none\n';
+const result=adapt(src,meta,{core:'(function(){ /* verified test core */ })();',gameVersion:'0.6.41',ns:'cs'},build);
+assert.equal(result.version,'1.2.4');assert.match(result.script,/const BUILD='app\.1111111111\.js'/);assert.match(result.script,/const ENGINE_BUILD='app\.b24eef4629\.js'/);assert.match(result.meta,/1\.2\.4/);assert.equal(adapt(result.script,result.meta,null,build),null);assert.throws(()=>adapt(src,meta.replace('1.2.3','1.2.2'),{},build),/Version fields disagree/);
+console.log('PASS generator identity / ambiguity / SHA mismatch / patch version / unchanged static rules / no-op');
