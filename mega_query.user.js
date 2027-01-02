@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mega石查询
 // @namespace    local.pokecatch.mega-query
-// @version      3.27.4
+// @version      3.27.5
 // @description  Mega 石、路闪、口味预测、地下通道配队与收益预测、离线预测。
 // @match        https://pokecatch-online.app/*
 // @run-at       document-start
@@ -3684,7 +3684,7 @@ async function offlineRun(save,opts){
   const sim=A.offline(span),s=sim?.sum;
   if(!Array.isArray(s?.captures)||typeof sim.run!=='function')throw Error('当前版本缺少离线捕获明细');
   const events=[],ordinary=[];
-  let nc=0,ng=0,n=0,at=0,early=false,pct=-1,wasZone=!!(z||raid),wild=false;
+  let nc=0,ng=0,n=0,at=0,early=false,pct=-1,wasZone=!!(z||raid),wild=false,duplicateRecorded=false;
   let lastPause=performance.now();
   while(!sim.done){
     if(++n>250000)throw Error('推演未正常结束，请缩短时长');
@@ -3699,6 +3699,16 @@ async function offlineRun(save,opts){
       const e={at,id,shiny:!!c.shiny,match,special,base:ns.FORMS?.baseOf?.(id)||id};
       if(special||c.shiny)events.push(e);
       else if(ordinary.length<30)ordinary.push(e);
+    }
+    // The game deliberately omits duplicate-to-candy captures from sum.captures.
+    // A real capture is confirmed by the target summary's level and dup fields;
+    // caught alone can also mean the activity closed without any new reward.
+    const targetSummary=raid?s.raid:s.legend;
+    if(!duplicateRecorded&&wasZone&&!z?.mch&&targetSummary?.caught&&targetSummary.dup===true&&
+       +targetSummary.id===target&&Number(targetSummary.level)>0&&(z?.chroma!==2||!!targetSummary.shiny)){
+      duplicateRecorded=true;
+      if(!events.some(e=>e.match&&!e.gem&&e.id===target&&e.shiny===!!targetSummary.shiny))
+        events.push({at,id:target,shiny:!!targetSummary.shiny,match:true,special:true,duplicate:true,base:ns.FORMS?.baseOf?.(target)||target});
     }
     for(;ng<(s.gems?.length||0);ng++){
       const g=s.gems[ng];
@@ -5744,7 +5754,7 @@ function mqForecastKey(save,minutes,mode,inputs){
   if(!Number.isSafeInteger(tick)||tick<=0)return null;
   const source=mqGameSource()?.[0];if(!source)return null;
   return JSON.stringify([mqTrainerKey(save),mqCloudOwner(),tick,String(minutes),mode,source,
-    ENGINE_BUILD+'|'+mqInputHash('save',inputs.rawSave),mqInputHash('dayfile',inputs.dayfileRaw),
+    ENGINE_BUILD+'|target-events-v2|'+mqInputHash('save',inputs.rawSave),mqInputHash('dayfile',inputs.dayfileRaw),
     mqInputHash('world',JSON.stringify(inputs.world)),mqInputHash('friends',JSON.stringify([inputs.friendsKnown,inputs.friends]))]);
 }
 function offlineStyle(){return [
@@ -5927,7 +5937,7 @@ function createAwayPage(host,pending=null,onChange=()=>{}){
     const stampText='离线起点 '+returnClock(r.tick,r.tick);
     const alerts=[];
     if(r.zoneFull)alerts.push('章节团战的普通石和异色石均已集齐，游戏已结束该团战。');
-    if(!r.zoneFull&&r.active&&r.target&&!ev.some(e=>e.match)&&ev.length&&!r.zoneDone)alerts.push('当前目标未获得，时间对应其他收获。');
+    if(!r.zoneFull&&r.active&&r.target&&!ev.some(e=>e.match)&&ev.length)alerts.push('当前目标未获得，时间对应其他收获。');
     if(r.freeze)alerts.push('精英战或联盟离线 15 分钟内暂停，超时可能转入野外。');
     if(r.kalos)alerts.push('卡洛斯群战可能影响野外结果。');
     if(r.full)alerts.push('盒子已满，跳过闪光 '+r.full+' 只。');
@@ -5936,12 +5946,12 @@ function createAwayPage(host,pending=null,onChange=()=>{}){
     const hit=ev.find(e=>e.match),best=ev[selectedIndex]||hit||ev.find(e=>e.shiny&&e.special)||ev.find(e=>e.special||e.gem)||ev[0];
     message(status,'本次未预测到重点收获',mqActivity(readSave(current))+' · '+mqLead(r.at),stampText);
     const summary=el('div','mq-line');
-    summary.append(el('strong','',mqLead(r.at)+(r.early?' · 已提前停止':'')+' · '+r.battles+' 场'),el('small','','捕获 '+r.captures+' 只'));
+    summary.append(el('strong','',mqLead(r.at)+(r.early?' · 已提前停止':'')+' · '+r.battles+' 场'),el('small','','捕获 '+r.captures+' 只'+(ev.some(e=>e.duplicate)?' · 目标转糖果':'')));
     details.append(summary);out.append(details);
     if(r.active&&r.target){
-      const got=hit||r.zoneFull||(!r.zoneGem&&r.zoneDone);
-      details.append(el('div','mq-dim',ugName({id:r.target})+' · '+(r.zoneFull?'双石已集齐':got?(r.zoneGem?'预计掉落':'预计捕获'):r.early?'停止前未获得':r.zoneGem?'未见掉落':'未见捕获')));
-      if(!best)heading.textContent=r.zoneFull?'双石已集齐，团战已结束':got?'目标已完成，时间未记录':'本次未预测到目标收获';
+      const got=hit||r.zoneFull;
+      details.append(el('div','mq-dim',ugName({id:r.target})+' · '+(r.zoneFull?'双石已集齐':hit?.duplicate?'预计捕获（重复转糖果）':got?(r.zoneGem?'预计掉落':'预计捕获'):r.zoneDone?'目标已结束，无新增收获':r.early?'停止前未获得':r.zoneGem?'未见掉落':'未见捕获')));
+      if(!best)heading.textContent=r.zoneFull?'双石已集齐，团战已结束':r.zoneDone?'目标已结束，本次未记录新增收获':'本次未预测到目标收获';
     }
     function pick(e,btn){
       sel?.setAttribute('aria-pressed','false');sel=btn;btn.setAttribute('aria-pressed','true');
@@ -5949,7 +5959,7 @@ function createAwayPage(host,pending=null,onChange=()=>{}){
       plan=returnPlan(r.tick,8*3600000,{at:e.at,status:'caught',until:limit});
       const when=returnClock(r.tick+e.at,r.tick);
       heading.textContent=mqName(e);
-      lead.textContent='预计 '+when+(e.gem?' 掉落':' 捕获')+(plan?' · 建议上线':'');
+      lead.textContent='预计 '+when+(e.gem?' 掉落':e.duplicate?' 捕获（重复转糖果）':' 捕获')+(plan?' · 建议上线':'');
       if(!plan){
         plan=null;clock.hidden=left.hidden=true;
         lead.textContent+=' · 请核对活动截止时间';
@@ -5963,7 +5973,7 @@ function createAwayPage(host,pending=null,onChange=()=>{}){
       details.append(el('small','mq-meta','重点收获 · 点击切换倒计时'),list);
       for(const e of ev){
         const btn=mqBtn('',()=>pick(e,btn),'mq-event'),name=el('span'),time=el('span');
-        name.append(el('strong',e.shiny?'mq-gold':'',mqName(e)),el('small','',e.match?'当前目标':e.gem?'Mega 石':e.special?'神兽 / 团体战':'野外闪光'));
+        name.append(el('strong',e.shiny?'mq-gold':'',mqName(e)),el('small','',e.duplicate?'当前目标 · 重复转糖果':e.match?'当前目标':e.gem?'Mega 石':e.special?'神兽 / 团体战':'野外闪光'));
         time.append(el('strong','',returnClock(r.tick+e.at,r.tick)),el('small','','离线 '+mqLead(e.at)));
         btn.append(name,time);btn.setAttribute('aria-pressed','false');list.append(btn);
         if(e===best)pick(e,btn);
@@ -6338,7 +6348,7 @@ function mqTasteHover(el,load){
   return ()=>{close();for(const off of handlers)off();};
 }
 
-const MQ_VERSION='3.27.4';
+const MQ_VERSION='3.27.5';
 const ENGINE_BUILD='app.f69a4c4cb9.js';
 function mqUpdateButton(panel,header,el){
   const row=el('div',null,'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 10px;background:#fff;border-bottom:1px solid #dce5ed;flex:none;');
